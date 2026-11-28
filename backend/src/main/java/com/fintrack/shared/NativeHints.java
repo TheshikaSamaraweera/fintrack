@@ -23,7 +23,9 @@ class NativeHints {
             hints.reflection()
                     .registerType(UUID[].class, MemberCategory.UNSAFE_ALLOCATED)
                     .registerType(Long[].class, MemberCategory.UNSAFE_ALLOCATED)
-                    .registerType(String[].class, MemberCategory.UNSAFE_ALLOCATED);
+                    .registerType(String[].class, MemberCategory.UNSAFE_ALLOCATED)
+                    .registerType(Money.class, MemberCategory.INVOKE_PUBLIC_METHODS,
+                            MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS, MemberCategory.DECLARED_FIELDS);
         }
     }
 }

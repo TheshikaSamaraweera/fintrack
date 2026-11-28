@@ -32,6 +32,10 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHORIZED, message);
     }
 
+    public static ApiException unprocessable(ErrorCode code, String message) {
+        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, code, message);
+    }
+
     public static ApiException conflict(ErrorCode code, String message) {
         return new ApiException(HttpStatus.CONFLICT, code, message);
     }
