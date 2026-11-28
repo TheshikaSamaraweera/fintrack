@@ -54,11 +54,15 @@ Delivered as a **mobile-first PWA** backed by a REST API.
 - Income source: name, type (`SALARY`, `FREELANCE`, `RENTAL`, `OTHER`), expected amount, recurrence (`MONTHLY` on day N, or `ONE_TIME`).
 - **Record income received**: amount, date, source. Creates a journal `INCOME → MAIN_POOL`.
 - Recurring income does **not** post automatically. On the expected day, create an in-app reminder "Did you receive your salary?" with one-tap confirm (amount editable).
+- *Clarified in Phase 1:* the income date defaults to today and can't be in the future. Income sources are never hard-deleted (`DELETE` deactivates them; past journals keep pointing at them). The "Did you receive your salary?" reminder needs the notification center and ships in Phase 2.
+
 
 ### 4.4 Periods
 - A period is opened automatically for the current month on first activity, and at the start of each month by a scheduler (per user time zone).
 - Only one `OPEN` period per user for the current month. Previous months are closed by month close (§4.9).
 - Transactions dated in a `CLOSED` period are rejected (`409 PERIOD_CLOSED`).
+- *Clarified in Phase 1:* the first period opens on the first activity after onboarding, for the month of that day. Months before it don't exist, so writes dated there are `409 PERIOD_CLOSED`. Every ledger write takes a per-user Postgres advisory lock and runs the catch-up (day/month closes) first, so it never posts into a month that should already be closed. The non-prod manual close may close the current month early; no new period opens until the next month starts.
+
 
 ### 4.5 Accounts
 - Fields: name, type (`SPENDING`, `FAMILY`, `SAVINGS`, `FIXED_DEPOSIT`), color, icon, sort order, leftover policy (§4.9), archived flag.
@@ -67,11 +71,15 @@ Delivered as a **mobile-first PWA** backed by a REST API.
 - **Create / edit**: name, color, icon, type (type is editable only if the account has no postings).
 - **Delete**: if the account has no postings → hard delete. Otherwise → archive, which is allowed only when balance is zero (`409 ACCOUNT_NOT_EMPTY` otherwise; the UI offers "transfer remaining balance first").
 - **Transfer** between accounts, or account ↔ main pool, at any time (journal type `TRANSFER`).
+- *Clarified in Phase 1:* account names are unique per user among active accounts (case-insensitive). Archived accounts accept no new money (`404`). Archiving or deleting an account resets other accounts that sweep into it to `CARRY_FORWARD`. Transfers can't take the source below zero: `422 INSUFFICIENT_POOL` from the pool, `422 INSUFFICIENT_BALANCE` from an account (only expenses may drive a balance negative). Daily limits are only for `SPENDING`/`FAMILY` accounts; `PUT …/daily-limit {"amount": null}` removes the limit from today; changing it twice on one day keeps the last amount for that day.
+
 
 ### 4.6 Allocations
 - Allocate from the main pool to an account or goal for the current period. Journal `MAIN_POOL → ACCOUNT`.
 - Allocation cannot exceed the main pool balance (`422 INSUFFICIENT_POOL`).
 - **Allocation templates** (Phase 3): a saved set of `{account, amount}` the user can apply in one tap after income is recorded.
+- *Clarified in Phase 1:* allocating to a goal (`toType: GOAL`) arrives with goals in Phase 2; Phase 1 returns `400` for it.
+
 
 ### 4.7 Expenses (transactions)
 - Fields: account, amount (> 0), category, note (optional, ≤ 200 chars), occurred_at (defaults to now), excluded-from-daily-limit flag (for one-off planned purchases and recurring bills).
@@ -81,6 +89,8 @@ Delivered as a **mobile-first PWA** backed by a REST API.
 - **Delete** = reversal journal.
 - After any create/edit/delete on a past date in the open period, recompute that day's result and any affected summaries.
 - **Quick-add** target: amount → category (last-used categories first) → save, in under 3 seconds.
+- *Clarified in Phase 1:* `occurredAt` may be up to 5 minutes ahead of the server clock (phone clock skew; it's clamped to now); later is `400`. Amounts with more than 2 decimals are rejected, never rounded. An edit returns the replacement expense, which has a **new id** (`replaces` = old id); both the old and the new date's months must be open. A reversal is dated on the original's business date and period, so the original day's result is corrected in place. An archived category can be kept on an edited expense but not chosen for a new one.
+
 
 ### 4.8 Daily limit & day results
 **Rule set (core requirement):**
@@ -114,12 +124,19 @@ Delivered as a **mobile-first PWA** backed by a REST API.
 | 3 | 900 | +600 SAVED | 1,500 | 45,900 |
 Net saved after day 3 = +400.
 
+*Clarified in Phase 1:*
+- `day_result` rows exist only for days with a limit in force on that account; a day with no spending is SAVED for the full limit. Today is never a day result: the overview shows today's live spend/remaining, and "net saved this period" sums closed days only.
+- Account overview (`GET /accounts/{id}/overview`): `openingAmount` = balance through the day before the period + net allocations this period; `spentThisPeriod` includes excluded expenses; `today.spent` counts only non-excluded ones; `safeToSpendPerDay` is never negative; `runway` is null unless the warning applies.
+
+
 ### 4.9 Month close
 - Runs at the user's local midnight after the last day of the month (and can be triggered manually from settings for testing in non-prod).
 - Steps: close last day → for each account apply **leftover policy** → generate month summary → mark period `CLOSED` → open next period.
 - Leftover policies (per account): `CARRY_FORWARD` (default), `SWEEP_TO_POOL`, `SWEEP_TO_ACCOUNT {targetAccountId}`, `SWEEP_TO_GOAL {goalId}`. Sweeps are `TRANSFER` journals dated the last day of the closing month.
 - Negative balances are always carried forward (never swept).
 - Must be idempotent: re-running month close for a closed period does nothing.
+- *Clarified in Phase 1:* balances are snapshotted before sweeping, so each account sweeps only its own leftover (money swept *into* an account during the same close stays there). A sweep whose target account is missing or archived is skipped (the money carries forward). `SWEEP_TO_GOAL` arrives with goals in Phase 2. Several missed months are closed oldest first in one catch-up. Sweeps use journal type `SWEEP` (not `TRANSFER`) so reports can tell them apart.
+
 
 ### 4.10 Summaries & visualizations
 **Daily (account):** progress ring (spent vs limit), category breakdown, result badge (SAVED/EXCEEDED with amount, text + icon, not color only).
@@ -189,6 +206,8 @@ Profile fields, categories (CRUD, with archive instead of delete if used), lefto
 
 ### 4.18 Default categories (seeded per user, editable)
 Food, Groceries, Transport, Fuel, Bills & Utilities, Rent, Shopping, Health, Entertainment, Education, Family, Gifts, Personal Care, Travel, Other.
+*Clarified in Phase 1:* seeded once, when onboarding is first submitted (each with an icon). `GET /categories` returns `recentUses` (non-deleted expenses in the last 90 days) so quick-add can show the most-used first. Category names are unique per user among active categories.
+
 
 ---
 
@@ -203,6 +222,7 @@ Food, Groceries, Transport, Fuel, Bills & Utilities, Rent, Shopping, Health, Ent
 - Balance of a ledger account = `SUM(posting.amount)`.
 - Expense metadata (category, note, excluded flag) lives in `expense_detail(journal_id, account_id, category_id, note, excluded_from_limit)`.
 - Reversed journals are excluded from reports by joining against `reversal_of`.
+- *Clarified in Phase 1:* the database enforces the invariant too: a deferred constraint trigger rejects any journal whose postings don't sum to zero (or has < 2 postings) at commit, triggers reject `UPDATE` on `journal`/`posting`, and a unique index allows at most one reversal per journal. `ledger_account.ref_id` is the nil UUID for `MAIN_POOL` (no `name` column; names live in the owning modules). `expense_detail` also copies the journal's `user_id`, `amount`, `business_date`, `occurred_at` and `replaces`, and has `reversed_at`, so the transactions module answers spending queries from its own table without reading ledger tables.
 
 ### 5.2 Tables (Flyway)
 ```
@@ -258,7 +278,15 @@ Base path `/api/v1`. JSON. Amounts as strings. Dates `YYYY-MM-DD`, timestamps IS
 
 OpenAPI: generate with springdoc-openapi; frontend types generated from the OpenAPI spec (`openapi-typescript`).
 
-Stable error codes: `VALIDATION_FAILED`, `NOT_FOUND`, `PERIOD_CLOSED`, `INSUFFICIENT_POOL`, `ACCOUNT_NOT_EMPTY`, `ACCOUNT_TYPE_LOCKED`, `DUPLICATE_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `EMAIL_TAKEN`, `RATE_LIMITED`, `INTERNAL_ERROR`. `VALIDATION_FAILED` responses carry an `errors` object of `field → message`.
+Stable error codes: `VALIDATION_FAILED`, `NOT_FOUND`, `PERIOD_CLOSED`, `INSUFFICIENT_POOL`, `INSUFFICIENT_BALANCE`, `ACCOUNT_NOT_EMPTY`, `ACCOUNT_TYPE_LOCKED`, `DUPLICATE_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `EMAIL_TAKEN`, `RATE_LIMITED`, `INTERNAL_ERROR`. `VALIDATION_FAILED` responses carry an `errors` object of `field → message`.
+
+*Clarified in Phase 1:*
+- **Idempotency-Key** (on `POST /incomes`, `/allocations`, `/transfers`, `/expenses`, and `PUT /expenses/{id}`): a retry with the same key and body returns the original result (same status); the same key with a different body is `409 DUPLICATE_REQUEST`. Keys are per user, ≤ 100 characters.
+- Transfers: `from`/`to` are `"pool"` or an account id. Movement responses: `{journalId, type, amount, businessDate, from, to}`.
+- Expense list: `{items, nextCursor}`, newest first (keyset on `occurredAt`, id). Also `GET /expenses/{id}`.
+- `GET /accounts/{id}/day-results` returns closed days only (default: current month; max 366 days).
+- Phase 1 adds `GET /insights/category-breakdown?month&accountId` (spend per category, largest first) for the monthly donut; the full `/insights/monthly` arrives in Phase 2.
+- All Phase 1 endpoints need a completed onboarding (`404` otherwise).
 
 Also public, outside `/api/v1`: `GET /api/v1/ping` (no DB), `GET /actuator/health/liveness` (no DB), `POST /internal/jobs/tick` (`X-Job-Token`). OpenAPI JSON at `/v3/api-docs` in non-prod profiles only.
 

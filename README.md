@@ -14,7 +14,7 @@ overspend alerts, and savings goals. Mobile-first PWA + REST API, hosted for $0/
 | `ml-batch/` | Plain-JVM CLI for nightly ML jobs (Phase 4), run by GitHub Actions |
 | `.github/workflows/` | `ci.yml`, `deploy-api.yml`, `backup.yml` |
 
-**Status:** Phase 0 (foundation) — auth, profile/onboarding, job runner skeleton, PWA shell, CI/CD.
+**Status:** Phase 1 (MVP core) — ledger, income, accounts, allocations, transfers, expenses with daily limits and day results, month close with leftover policies, onboarding wizard, quick-add. Phase 0 (foundation) done.
 
 ---
 
@@ -44,6 +44,8 @@ Useful:
 cd backend && ./mvnw verify                  # build + all tests (needs Docker for Testcontainers)
 cd frontend && npm run lint && npm run typecheck && npm test
 cd frontend && npm run gen:api               # regenerate src/api/schema.d.ts from the running API
+cd frontend && npm run e2e                   # Playwright mobile smoke test (API must be running on :8080)
+#   no Playwright browsers installed? use your Chrome:  PW_CHANNEL=chrome npm run e2e
 curl -X POST localhost:8080/internal/jobs/tick -H 'X-Job-Token: local-dev-job-token'
 cd backend && docker build -t fintrack-api:native .   # native image (slow: ~5–10 min, ~6 GB RAM)
 ```
