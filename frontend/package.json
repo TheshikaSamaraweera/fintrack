@@ -11,26 +11,31 @@
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "gen:api": "openapi-typescript http://localhost:8080/v3/api-docs -o src/api/schema.d.ts"
+    "gen:api": "openapi-typescript http://localhost:8080/v3/api-docs -o src/api/schema.d.ts",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.0.1",
     "@tanstack/query-sync-storage-persister": "^5.80.0",
     "@tanstack/react-query": "^5.80.0",
     "@tanstack/react-query-persist-client": "^5.80.0",
+    "big.js": "^6.2.2",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-hook-form": "^7.57.0",
     "react-router-dom": "^6.30.1",
+    "recharts": "^2.15.4",
     "zod": "^3.25.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.28.0",
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.1.8",
     "@testing-library/dom": "^10.4.0",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.6.1",
+    "@types/big.js": "^6.2.2",
     "@types/node": "^22.20.5",
     "@types/react": "^18.3.23",
     "@types/react-dom": "^18.3.7",

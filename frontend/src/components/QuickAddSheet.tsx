@@ -1,44 +1,132 @@
-import { useEffect, useRef } from 'react';
-import { Icon } from './Icon';
+import { useEffect, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { expensesApi, newIdempotencyKey, queryKeys } from '../api/endpoints';
+import type { Account, AccountOverview, ExpenseRequest } from '../api/types';
+import { useAccounts, useCategories, useRefreshMoney } from '../hooks/useMoneyData';
+import { useProfile } from '../hooks/useProfile';
+import { todayIn } from '../lib/dates';
+import { emptyDraft, toRequest, type ExpenseDraft } from '../lib/expenseDraft';
+import { big } from '../lib/money';
+import { ExpenseForm } from './ExpenseForm';
+import { Sheet } from './Sheet';
 
-/** Bottom sheet for quick-add. Phase 0 ships the shell; the keypad and form arrive in Phase 1. */
-export function QuickAddSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+const LAST_ACCOUNT_KEY = 'fintrack.lastAccount';
+
+function lastAccount(): string | null {
+  try {
+    return localStorage.getItem(LAST_ACCOUNT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function rememberAccount(id: string) {
+  try {
+    localStorage.setItem(LAST_ACCOUNT_KEY, id);
+  } catch {
+    /* private mode: just don't remember */
+  }
+}
+
+interface Props {
+  open: boolean;
+  preselectAccountId?: string;
+  onOpenChange: (open: boolean) => void;
+}
+
+/**
+ * Quick-add (SPEC §8.2): amount → category → save. Optimistic: the sheet closes at once and balances
+ * update in place; if the server rejects it, the cache is rolled back and the sheet reopens with the
+ * draft and the error. A retry reuses the same Idempotency-Key, so it can't be recorded twice.
+ */
+export function QuickAddSheet({ open, preselectAccountId, onOpenChange }: Props) {
+  const qc = useQueryClient();
+  const refresh = useRefreshMoney();
+  const { data: profile } = useProfile();
+  const { data: accounts = [] } = useAccounts();
+  const { data: categories = [] } = useCategories();
+  const today = todayIn(profile?.timeZone);
+  const [draft, setDraft] = useState<ExpenseDraft>(() => emptyDraft('', today));
+  const [key, setKey] = useState(newIdempotencyKey);
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal?.();
-    if (!open && dialog.open) dialog.close?.();
-  }, [open]);
+    if (!open) return;
+    const preferred = [preselectAccountId, draft.accountId, lastAccount()].find((id) =>
+      accounts.some((a) => a.id === id),
+    );
+    const accountId = preferred ?? accounts[0]?.id ?? '';
+    if (accountId !== draft.accountId) setDraft((d) => ({ ...d, accountId }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when opening or accounts load
+  }, [open, preselectAccountId, accounts]);
+
+  const save = useMutation({
+    mutationFn: (vars: { body: ExpenseRequest; key: string }) => expensesApi.create(vars.body, vars.key),
+    onMutate: async ({ body }) => {
+      await qc.cancelQueries({ queryKey: queryKeys.accounts });
+      const prevAccounts = qc.getQueryData<Account[]>(queryKeys.accounts);
+      const prevOverview = qc.getQueryData<AccountOverview>(queryKeys.overview(body.accountId));
+      const minus = (a: string) => big(a).minus(big(body.amount)).toFixed(2);
+      qc.setQueryData<Account[]>(queryKeys.accounts, (list) =>
+        list?.map((a) => (a.id === body.accountId ? { ...a, balance: minus(a.balance) } : a)),
+      );
+      if (prevOverview && !body.occurredAt) {
+        const t = prevOverview.today;
+        const counts = !body.excludedFromLimit;
+        const spent = counts ? big(t.spent).plus(big(body.amount)).toFixed(2) : t.spent;
+        qc.setQueryData<AccountOverview>(queryKeys.overview(body.accountId), {
+          ...prevOverview,
+          balance: minus(prevOverview.balance),
+          today: {
+            ...t,
+            spent,
+            remaining: t.limit ? big(t.limit).minus(big(spent)).toFixed(2) : null,
+          },
+        });
+      }
+      return { prevAccounts, prevOverview };
+    },
+    onError: (_err, { body }, ctx) => {
+      if (ctx?.prevAccounts) qc.setQueryData(queryKeys.accounts, ctx.prevAccounts);
+      if (ctx?.prevOverview) qc.setQueryData(queryKeys.overview(body.accountId), ctx.prevOverview);
+      onOpenChange(true);
+    },
+    onSuccess: () => {
+      setDraft(emptyDraft(draft.accountId, todayIn(profile?.timeZone)));
+      setKey(newIdempotencyKey());
+    },
+    onSettled: (_d, _e, { body }) => {
+      void refresh();
+      void qc.invalidateQueries({ queryKey: ['accounts', body.accountId] });
+    },
+  });
+
+  const submit = () => {
+    if (!profile?.timeZone) return;
+    const body = toRequest(draft, profile.timeZone, todayIn(profile.timeZone));
+    rememberAccount(body.accountId);
+    save.mutate({ body, key });
+    onOpenChange(false);
+  };
 
   return (
-    <dialog
-      ref={dialogRef}
-      onClose={onClose}
-      onClick={(e) => {
-        if (e.target === dialogRef.current) onClose();
-      }}
-      aria-labelledby="quick-add-title"
-      className="sheet"
-    >
-      <div className="mx-auto max-w-md rounded-t-3xl bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-        <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-line" aria-hidden />
-        <div className="flex items-center justify-between">
-          <h2 id="quick-add-title" className="text-lg font-semibold">
-            Add expense
-          </h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="btn-icon">
-            <Icon name="close" className="size-5" />
-          </button>
-        </div>
-        <p className="mt-3 text-sm text-muted">
-          Quick-add (amount → category → save, in under 3 seconds) arrives in Phase 1, once accounts and the ledger exist.
-        </p>
-        <button type="button" onClick={onClose} className="btn-primary mt-6 w-full">
-          Got it
-        </button>
-      </div>
-    </dialog>
+    <Sheet open={open} onClose={() => onOpenChange(false)} title="Add expense">
+      {accounts.length === 0 ? (
+        <p className="text-sm text-muted">Create an account first, then add expenses to it.</p>
+      ) : (
+        <ExpenseForm
+          draft={draft}
+          onChange={(d) => {
+            if (save.isError) save.reset();
+            setDraft(d);
+          }}
+          accounts={accounts}
+          categories={categories}
+          submitLabel="Save expense"
+          error={save.error}
+          onSubmit={submit}
+          autoFocus
+        />
+      )}
+    </Sheet>
   );
 }

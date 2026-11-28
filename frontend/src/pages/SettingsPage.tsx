@@ -58,6 +58,12 @@ export function SettingsPage() {
         )}
       </section>
 
+      <Link to="/settings/categories" className="card flex min-h-14 items-center gap-3">
+        <Icon name="tag" className="size-5 text-muted" />
+        <span className="flex-1 font-medium">Categories</span>
+        <Icon name="chevron" className="size-5 text-muted" />
+      </Link>
+
       <button
         type="button"
         className="btn-secondary"

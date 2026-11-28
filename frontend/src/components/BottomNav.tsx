@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router-dom';
-import { Icon, type IconName } from './Icon';
+import { Icon } from './Icon';
+import type { IconName } from '../lib/icons';
 
 const tabs: { to: string; label: string; icon: IconName }[] = [
   { to: '/', label: 'Home', icon: 'home' },
