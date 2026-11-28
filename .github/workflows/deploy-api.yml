@@ -65,7 +65,25 @@ jobs:
             -d '{"email":"smoke@example.com","password":"smoke-test-pass"}' | jq -r .accessToken)
           curl -sf -X POST localhost:8080/api/v1/profile/onboarding -H "Authorization: Bearer $TOKEN" \
             -H 'Content-Type: application/json' -d '{"displayName":"Smoke","currency":"LKR","timeZone":"Asia/Colombo"}'
+          AUTH="Authorization: Bearer $TOKEN"; JSON='Content-Type: application/json'
+          ACC=$(curl -sf -X POST localhost:8080/api/v1/accounts -H "$AUTH" -H "$JSON" \
+            -d '{"name":"Personal","type":"SPENDING","color":"#0f766e","icon":"wallet"}' | jq -r .id)
+          SRC=$(curl -sf -X POST localhost:8080/api/v1/income-sources -H "$AUTH" -H "$JSON" \
+            -d '{"name":"Salary","type":"SALARY","recurrence":"MONTHLY","dayOfMonth":25}' | jq -r .id)
+          curl -sf -X POST localhost:8080/api/v1/incomes -H "$AUTH" -H "$JSON" -d "{\"incomeSourceId\":\"$SRC\",\"amount\":\"1000.00\"}"
+          curl -sf -X POST localhost:8080/api/v1/allocations -H "$AUTH" -H "$JSON" -H 'Idempotency-Key: smoke-1' \
+            -d "{\"toType\":\"ACCOUNT\",\"toId\":\"$ACC\",\"amount\":\"1000.00\"}"
+          curl -sf -X PUT localhost:8080/api/v1/accounts/$ACC/daily-limit -H "$AUTH" -H "$JSON" -d '{"amount":"100.00"}'
+          CAT=$(curl -sf localhost:8080/api/v1/categories -H "$AUTH" | jq -r '.[0].id')
+          curl -sf -X POST localhost:8080/api/v1/expenses -H "$AUTH" -H "$JSON" -H 'Idempotency-Key: smoke-2' \
+            -d "{\"accountId\":\"$ACC\",\"amount\":\"40.00\",\"categoryId\":\"$CAT\"}"
+          test "$(curl -sf localhost:8080/api/v1/accounts/$ACC/overview -H "$AUTH" | jq -r .balance)" = "960.00"
+          test "$(curl -sf localhost:8080/api/v1/accounts/$ACC/overview -H "$AUTH" | jq -r .today.remaining)" = "60.00"
+          # Manual month close and API docs must not exist in the prod image.
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8080/api/v1/periods/$(date -u +%Y-%m)/close -H "$AUTH")" = "404"
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/v3/api-docs)" != "200"
           curl -sf -X POST localhost:8080/internal/jobs/tick -H 'X-Job-Token: ci-job-token'
+          docker logs api 2>&1 | grep -q '"log.level":"ERROR"' && { docker logs api; exit 1; } || true
           echo; docker stats --no-stream api
       - name: API logs on failure
         if: failure()
