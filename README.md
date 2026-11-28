@@ -1,0 +1,130 @@
+# FinTrack — personal finance tracker
+
+Envelope-style accounts funded from monthly income, fixed daily spending limits, pattern-based
+overspend alerts, and savings goals. Mobile-first PWA + REST API, hosted for $0/month.
+
+- Product & technical spec: [`docs/SPEC.md`](docs/SPEC.md)
+- Standing engineering rules: [`CLAUDE.md`](CLAUDE.md)
+- Architecture decisions: [`docs/adr/`](docs/adr)
+
+| Path | What |
+|---|---|
+| `backend/` | Java 21 · Spring Boot 3.5 · Spring Modulith modular monolith · PostgreSQL · ships as a GraalVM native image |
+| `frontend/` | React 18 · TypeScript · Vite · Tailwind · TanStack Query · installable PWA |
+| `ml-batch/` | Plain-JVM CLI for nightly ML jobs (Phase 4), run by GitHub Actions |
+| `.github/workflows/` | `ci.yml`, `deploy-api.yml`, `backup.yml` |
+
+**Status:** Phase 0 (foundation) — auth, profile/onboarding, job runner skeleton, PWA shell, CI/CD.
+
+---
+
+## Run locally
+
+Prerequisites: JDK 21, Node 22+, Docker.
+
+```bash
+# 1. Postgres (use DB_PORT=5433 if you already run Postgres on 5432)
+docker compose up -d db
+
+# 2. API on :8080  (profile "local" is the default; dev secrets are in application-local.yml)
+cd backend && ./mvnw spring-boot:run
+#    with DB_PORT=5433:  DATABASE_URL=jdbc:postgresql://localhost:5433/fintrack ./mvnw spring-boot:run
+
+# 3. PWA on :5173 (proxies /api to :8080)
+cd frontend && npm install && npm run dev
+```
+
+Open http://localhost:5173 (use your browser's device toolbar at ~390 px width).
+
+Everything in containers instead: `docker compose up --build`.
+
+Useful:
+
+```bash
+cd backend && ./mvnw verify                  # build + all tests (needs Docker for Testcontainers)
+cd frontend && npm run lint && npm run typecheck && npm test
+cd frontend && npm run gen:api               # regenerate src/api/schema.d.ts from the running API
+curl -X POST localhost:8080/internal/jobs/tick -H 'X-Job-Token: local-dev-job-token'
+cd backend && docker build -t fintrack-api:native .   # native image (slow: ~5–10 min, ~6 GB RAM)
+```
+
+---
+
+## Deploy for free
+
+Topology (SPEC §14): **Vercel** (PWA, rewrites `/api/*`) → **Koyeb** free instance (native API container from GHCR) → **Neon** free Postgres. **cron-job.org** calls the hourly job tick. **GitHub Actions** builds, tests and deploys.
+
+Free-tier limits change. Re-check each provider's current free plan before relying on it.
+
+### 1. GitHub
+1. Push this repo to GitHub (public repos get unlimited Actions minutes).
+2. Push to `main` once. `CI` runs, and `Deploy API` builds the native image and pushes
+   `ghcr.io/<your-user>/fintrack-api:latest`. The Koyeb steps are skipped until step 3.
+3. In GitHub → your profile → **Packages → fintrack-api → Package settings**, set visibility to
+   **Public** (or give Koyeb a GHCR pull secret instead).
+
+### 2. Neon (database)
+1. Create a project (pick the region closest to your Koyeb region). Postgres 16 or 17.
+2. Copy the **direct** connection string (turn *Connection pooling* **off**). The API keeps at most
+   3 connections, and Flyway's migration lock needs a session-level connection, which a
+   transaction-mode pooler breaks.
+3. Convert it to JDBC form. From `postgresql://USER:PASSWORD@HOST/DB?sslmode=require` you get:
+   - `DATABASE_URL=jdbc:postgresql://HOST/DB?sslmode=require`
+   - `DATABASE_USERNAME=USER`
+   - `DATABASE_PASSWORD=PASSWORD`
+
+### 3. Koyeb (API)
+1. Create a **Web Service** → **Docker image** `ghcr.io/<your-user>/fintrack-api:latest`.
+2. Instance: **Free**. Exposed port **8080** (HTTP). Health check: HTTP `GET /actuator/health/liveness`.
+3. Environment variables (store secrets as Koyeb secrets):
+
+   | Variable | Value |
+   |---|---|
+   | `SPRING_PROFILES_ACTIVE` | `prod` |
+   | `DATABASE_URL` / `DATABASE_USERNAME` / `DATABASE_PASSWORD` | from Neon (step 2) |
+   | `JWT_SECRET` | random, ≥ 32 bytes: `openssl rand -base64 48` |
+   | `JOB_TOKEN` | random: `openssl rand -hex 32` |
+   | `APP_BASE_URL` | your Vercel URL (used from Phase 3) |
+
+4. Deploy, then open `https://<service>.koyeb.app/api/v1/ping`. It should return `{"status":"ok",…}`.
+5. For automatic redeploys, add these to GitHub → Settings → Secrets and variables → Actions:
+   - secret `KOYEB_TOKEN`: a Koyeb API token (Koyeb → Settings → API)
+   - secret `KOYEB_SERVICE_ID`: the service ID (from the service URL in the Koyeb console)
+   - variable `API_BASE_URL`: `https://<service>.koyeb.app` (enables the post-deploy smoke test)
+
+### 4. Vercel (PWA)
+1. Edit `frontend/vercel.json` and replace `REPLACE-WITH-YOUR-API.koyeb.app` with your Koyeb host. Commit.
+2. Vercel → **Add New Project** → import the repo → **Root Directory: `frontend`**. The framework
+   preset is detected as Vite. Deploy.
+3. Open the `*.vercel.app` URL on your phone, register, finish the profile step, then use
+   **Add to Home Screen** to install it.
+
+The `/api/*` rewrite makes the API same-origin. That is why the `SameSite=Strict` refresh cookie
+works and no CORS configuration is needed.
+
+### 5. cron-job.org (hourly tick)
+Create a job:
+- URL: `https://<service>.koyeb.app/internal/jobs/tick`, method **POST**
+- Header: `X-Job-Token: <JOB_TOKEN>`
+- Schedule: every hour
+
+It wakes the API and runs due day/week/month closes for every user. Missed ticks are harmless:
+each request also runs a lazy catch-up for its user, and every job is idempotent.
+
+### 6. Backups (optional, recommended)
+GitHub secrets `BACKUP_DATABASE_URL` (the Neon `postgresql://…` URI) and `BACKUP_PASSPHRASE`, plus
+repository variable `BACKUPS_ENABLED=true`. `backup.yml` then makes a weekly encrypted dump,
+kept as a 14-day workflow artifact. This is in addition to Neon's own restore window.
+
+### What to expect
+- **Cold starts:** after about an hour idle, Koyeb scales the API to zero. The next visit shows your cached
+  data immediately with a "Waking up the server…" banner, then refreshes once the API answers.
+- **Neon usage:** health checks never touch the database. The hourly tick wakes Neon briefly, which
+  stays well inside the free compute allowance for personal use. Check the Neon dashboard after the first month.
+
+---
+
+## Repository conventions
+- One phase at a time (SPEC §11). Plan → approve → domain tests first → implement → full test run.
+- Conventional commits (`feat:`, `fix:`, `test:`, `refactor:`, `docs:`).
+- Schema changes only through new Flyway migrations. Never edit an applied one.

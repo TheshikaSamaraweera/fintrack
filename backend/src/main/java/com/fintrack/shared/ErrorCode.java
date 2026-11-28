@@ -1,0 +1,17 @@
+package com.fintrack.shared;
+
+/** Stable error codes returned in the {@code code} field of problem responses (SPEC §6). */
+public enum ErrorCode {
+    VALIDATION_FAILED,
+    NOT_FOUND,
+    PERIOD_CLOSED,
+    INSUFFICIENT_POOL,
+    ACCOUNT_NOT_EMPTY,
+    ACCOUNT_TYPE_LOCKED,
+    DUPLICATE_REQUEST,
+    UNAUTHORIZED,
+    FORBIDDEN,
+    EMAIL_TAKEN,
+    RATE_LIMITED,
+    INTERNAL_ERROR
+}

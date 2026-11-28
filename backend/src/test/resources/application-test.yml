@@ -1,0 +1,10 @@
+app:
+  auth:
+    jwt-secret: test-secret-test-secret-test-secret-0123456789
+    cookie-secure: false
+    rate-limit-per-minute: 10000
+  jobs:
+    token: test-job-token
+logging:
+  level:
+    root: WARN

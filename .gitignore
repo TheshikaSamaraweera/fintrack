@@ -1,0 +1,15 @@
+# Build output
+backend/target/
+ml-batch/target/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Local env / secrets — never commit
+.env
+.env.*
+!.env.example
+.claude/settings.local.json

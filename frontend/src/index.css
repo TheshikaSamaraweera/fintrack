@@ -1,0 +1,66 @@
+@import 'tailwindcss';
+
+/* Design tokens. Dark mode follows prefers-color-scheme (Tailwind v4 default for `dark:`). */
+@theme {
+  --color-brand: #0f766e;
+  --color-brand-strong: #115e59;
+  --color-saved: #15803d;
+  --color-exceeded: #b91c1c;
+  --color-bg: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-ink: #0f172a;
+  --color-muted: #64748b;
+  --color-line: #e2e8f0;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-brand: #2dd4bf;
+    --color-brand-strong: #5eead4;
+    --color-saved: #4ade80;
+    --color-exceeded: #f87171;
+    --color-bg: #0b1220;
+    --color-surface: #131c2e;
+    --color-ink: #e2e8f0;
+    --color-muted: #94a3b8;
+    --color-line: #24324a;
+  }
+}
+
+html {
+  color-scheme: light dark;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  @apply bg-bg text-ink antialiased;
+  font-family: var(--font-sans);
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-line bg-surface p-4;
+  }
+  .btn-primary {
+    @apply inline-flex min-h-12 items-center justify-center rounded-xl bg-brand px-5 font-semibold text-white disabled:opacity-60 dark:text-bg;
+  }
+  .btn-secondary {
+    @apply inline-flex min-h-12 items-center justify-center rounded-xl border border-line bg-surface px-5 font-semibold;
+  }
+  .btn-icon {
+    @apply inline-flex size-11 items-center justify-center rounded-full text-muted hover:bg-line/50;
+  }
+  .field-label {
+    @apply mb-1.5 block text-sm font-medium;
+  }
+  .field-input {
+    @apply block min-h-12 w-full rounded-xl border border-line bg-surface px-3.5 text-base text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/30 aria-[invalid=true]:border-exceeded;
+  }
+  .field-error {
+    @apply mt-1 text-sm text-exceeded;
+  }
+  .sheet {
+    @apply m-0 mt-auto w-full max-w-none bg-transparent p-0 text-ink backdrop:bg-black/50;
+  }
+}

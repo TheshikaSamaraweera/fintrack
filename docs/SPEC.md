@@ -1,0 +1,474 @@
+# Personal Finance Tracker — Product & Technical Specification
+
+Version 1.0. Audience: Claude Code and the developer. Read with `/CLAUDE.md`.
+
+---
+
+## 1. Product summary
+
+A user records monthly income in a **profile** (main pool) and allocates money into **accounts** (Personal, Family, Fixed Deposit, etc.). Inside a spending account the user sets a **fixed daily limit** and logs expenses. Each day closes with a **saved** or **exceeded** result. Savings stay in the account balance and never increase the next day's limit; overspending reduces the account balance and never decreases the next day's limit. The app produces daily, weekly, and monthly summaries and visualizations, flags spending that is unusual compared to the user's own patterns, and drives saving toward **goals** ("achievements") such as "Buy bike."
+
+Delivered as a **mobile-first PWA** backed by a REST API.
+
+---
+
+## 2. Glossary
+
+| Term | Meaning |
+|---|---|
+| Main pool | The profile-level money: income received minus allocations to accounts and goals. |
+| Account | A user-created envelope (Personal, Family, FD…) with a type. |
+| Period | One calendar month per user (in the user's time zone). Status `OPEN` or `CLOSED`. |
+| Allocation | A transfer from the main pool to an account (or goal) within a period. |
+| Daily limit | Fixed amount the user intends to spend per day from a spending account. |
+| Day result | `limit − spent` for one account on one business date. Positive = saved, negative = exceeded. |
+| Business date | The calendar date in the user's time zone when something happened. |
+| Journal | One atomic money movement, made of 2+ postings that sum to zero. |
+| Posting | A signed amount against one ledger account. |
+| Goal | An achievement target (e.g. "Laptop", 250,000) funded by contributions. |
+
+---
+
+## 3. Roles & scope
+
+- Single user per data set in v1 (one login sees only their own data).
+- Multi-member family sharing is Phase 5 (§11). Design tables so a `household_id` can be added later without rewriting the ledger.
+- Currency: one currency per user, chosen at onboarding (ISO 4217 code). No multi-currency in v1.
+
+---
+
+## 4. Functional requirements
+
+### 4.1 Identity
+- Register with email + password; login; logout; refresh token.
+- Passwords hashed with BCrypt (or Argon2).
+- Access token: JWT, 15 minutes. Refresh token: opaque, stored hashed in DB, 30 days, rotated on use, sent as `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth` cookie. This works because the frontend reaches the API through a same-origin Vercel rewrite (§14).
+- *Clarified in Phase 0:* registering also logs the user in (returns tokens). Emails are case-insensitive. Login failures return the same `401` for unknown email and wrong password. A rotated refresh token presented again **more than 30 s** after rotation is treated as theft and revokes all of the user's refresh tokens. Within 30 s it is just rejected, to tolerate two tabs refreshing at once. Credential endpoints are rate-limited per client IP (default 10/min → `429 RATE_LIMITED`). The access token is kept in memory only on the client.
+
+### 4.2 Profile & onboarding
+- Fields: display name, currency, IANA time zone, week start day (default Monday), locale.
+- Onboarding wizard (first login): currency → time zone (pre-filled from browser) → first income source → first accounts with allocations → optional daily limit.
+- *Clarified in Phase 0:* `GET /profile` returns `{"onboarded": false, …nulls}` until onboarding is done. `POST /profile/onboarding` is an idempotent upsert. `PUT /profile` before onboarding → `404 NOT_FOUND`. Time zones must be IANA region IDs (`Asia/Colombo`, `UTC`); fixed offsets like `+05:30` are rejected. Currency is validated as ISO 4217 and upper-cased.
+
+### 4.3 Income
+- Income source: name, type (`SALARY`, `FREELANCE`, `RENTAL`, `OTHER`), expected amount, recurrence (`MONTHLY` on day N, or `ONE_TIME`).
+- **Record income received**: amount, date, source. Creates a journal `INCOME → MAIN_POOL`.
+- Recurring income does **not** post automatically. On the expected day, create an in-app reminder "Did you receive your salary?" with one-tap confirm (amount editable).
+
+### 4.4 Periods
+- A period is opened automatically for the current month on first activity, and at the start of each month by a scheduler (per user time zone).
+- Only one `OPEN` period per user for the current month. Previous months are closed by month close (§4.9).
+- Transactions dated in a `CLOSED` period are rejected (`409 PERIOD_CLOSED`).
+
+### 4.5 Accounts
+- Fields: name, type (`SPENDING`, `FAMILY`, `SAVINGS`, `FIXED_DEPOSIT`), color, icon, sort order, leftover policy (§4.9), archived flag.
+- `SPENDING` and `FAMILY` support daily limits and anomaly tracking.
+- `FIXED_DEPOSIT` extra fields: principal, interest rate (% p.a.), start date, maturity date, auto-renew flag. Phase 3.
+- **Create / edit**: name, color, icon, type (type is editable only if the account has no postings).
+- **Delete**: if the account has no postings → hard delete. Otherwise → archive, which is allowed only when balance is zero (`409 ACCOUNT_NOT_EMPTY` otherwise; the UI offers "transfer remaining balance first").
+- **Transfer** between accounts, or account ↔ main pool, at any time (journal type `TRANSFER`).
+
+### 4.6 Allocations
+- Allocate from the main pool to an account or goal for the current period. Journal `MAIN_POOL → ACCOUNT`.
+- Allocation cannot exceed the main pool balance (`422 INSUFFICIENT_POOL`).
+- **Allocation templates** (Phase 3): a saved set of `{account, amount}` the user can apply in one tap after income is recorded.
+
+### 4.7 Expenses (transactions)
+- Fields: account, amount (> 0), category, note (optional, ≤ 200 chars), occurred_at (defaults to now), excluded-from-daily-limit flag (for one-off planned purchases and recurring bills).
+- Creates a journal `ACCOUNT → EXPENSE:{category}`.
+- An expense **may** make an account balance negative. Allow it, but show a warning and include it in the runway check.
+- **Edit** = reversal journal + new journal, linked via `reversal_of` / `replaces`.
+- **Delete** = reversal journal.
+- After any create/edit/delete on a past date in the open period, recompute that day's result and any affected summaries.
+- **Quick-add** target: amount → category (last-used categories first) → save, in under 3 seconds.
+
+### 4.8 Daily limit & day results
+**Rule set (core requirement):**
+1. `DailyLimitRule { accountId, amount, effectiveFrom }`. Changing the limit creates a new rule effective from today. Past days keep the limit that was in force.
+2. `spent(day)` = sum of non-excluded expenses on that account with that business date.
+3. `result(day) = limit − spent(day)`.
+   - `result > 0` → **SAVED**. The amount remains in the account balance. It is **not** added to the next day's limit.
+   - `result < 0` → **EXCEEDED**. The overspend has already reduced the account balance. It is **not** subtracted from the next day's limit.
+   - `result = 0` → **ON_TARGET**.
+4. Next day's limit is always the rule amount. Never adjusted.
+5. Day close runs at the user's local midnight (scheduler, §7.3). It persists a `day_result` row. Day results are **derived data**: they can be recomputed from postings at any time.
+
+**Account header values (top of account screen):**
+| Value | Definition |
+|---|---|
+| Opening amount | Balance carried into the period + allocations into the account this period. |
+| Spent this period | Sum of expenses this period. |
+| Balance | Current derived balance. |
+| Days left | Days remaining in the period including today. |
+| Today's limit / spent / remaining | From the active rule and today's expenses. |
+| Net saved this period | Sum of day results so far (positive or negative). |
+| Safe to spend per day | `balance ÷ days left` (informational). |
+
+**Runway check:** if `balance < daysLeft × dailyLimit`, show a warning: "At your daily limit, this account runs out on {date}." Projected run-out date = today + floor(balance ÷ dailyLimit) days.
+
+**Worked example (must be a test case):** account opening 50,000; limit 1,500.
+| Day | Spent | Result | Next-day limit | Balance |
+|---|---|---|---|---|
+| 1 | 1,200 | +300 SAVED | 1,500 | 48,800 |
+| 2 | 2,000 | −500 EXCEEDED | 1,500 | 46,800 |
+| 3 | 900 | +600 SAVED | 1,500 | 45,900 |
+Net saved after day 3 = +400.
+
+### 4.9 Month close
+- Runs at the user's local midnight after the last day of the month (and can be triggered manually from settings for testing in non-prod).
+- Steps: close last day → for each account apply **leftover policy** → generate month summary → mark period `CLOSED` → open next period.
+- Leftover policies (per account): `CARRY_FORWARD` (default), `SWEEP_TO_POOL`, `SWEEP_TO_ACCOUNT {targetAccountId}`, `SWEEP_TO_GOAL {goalId}`. Sweeps are `TRANSFER` journals dated the last day of the closing month.
+- Negative balances are always carried forward (never swept).
+- Must be idempotent: re-running month close for a closed period does nothing.
+
+### 4.10 Summaries & visualizations
+**Daily (account):** progress ring (spent vs limit), category breakdown, result badge (SAVED/EXCEEDED with amount, text + icon, not color only).
+
+**Weekly (per user, per account):** generated at week close (user's week start).
+- 7-day bar chart: spent per day with a horizontal daily-limit line.
+- Net saved/exceeded for the week, count of saved vs exceeded days.
+- Top 3 categories with change vs 4-week average.
+- Anomalies of the week (§4.11).
+
+**Monthly:**
+- Allocation vs actual per account (grouped bar).
+- Category donut.
+- **Calendar heatmap**: each day colored by result (saved = green scale, exceeded = red scale, no limit = grey), with a numeric label on tap.
+- Month-over-month spend trend (last 6 months, line).
+- Best day / worst day.
+- Goal progress section.
+- Total income, total allocated, total spent, total saved, net change in main pool.
+
+Summaries are stored as JSON snapshots in `period_summary` at close time so they render instantly; the "current week/month so far" view is computed live.
+
+### 4.11 Overspend detection (rule-based, Phase 2)
+Computed at day close for `SPENDING` and `FAMILY` accounts.
+- **Learning gate:** an account needs ≥ 21 days with at least one expense before alerts are produced. Before that, the UI shows "Learning your pattern ({n}/21 days)."
+- **Daily category check:** for category `c` on weekday `w`, take daily totals for `c` on the last 8 occurrences of weekday `w` (zeros included). `median`, `MAD = median(|x − median|)`. Flag if all hold:
+  - `today > median + 3 × max(MAD, 0.1 × median)`
+  - `today ≥ 1.5 × median`
+  - `today − median ≥ minAbsolute` (configurable, default = 10% of the daily limit) to avoid trivial alerts.
+- **Weekly category check:** week total for `c` vs average of the previous 4 weeks. Flag if > 30% higher and the difference ≥ `minAbsolute × 3`.
+- **Alert text** is always specific and generated from the numbers, e.g.:
+  - "Food on Saturday was 2,100 — 2.6× your usual Saturday (≈ 800)."
+  - "Transport this week is 40% higher than your 4-week average (3,500 vs 2,500)."
+- **Feedback:** each alert has "Expected" and "One-time" buttons. Stored as labels on the alert. "One-time" expenses are excluded from future baselines. Labels feed the ML phase.
+
+### 4.12 Goals (achievements)
+- Fields: name, image (icon from a preset set in v1; upload later), target amount, optional target date, priority (integer rank), status (`ACTIVE`, `ACHIEVED`, `ARCHIVED`).
+- **Contribute** from any account or the main pool: journal `SOURCE → GOAL:{id}`. **Withdraw** back to an account or pool: journal `GOAL → TARGET`.
+- Derived values:
+  - `saved` = goal ledger balance; `remaining = max(target − saved, 0)`; `progress% = saved ÷ target`.
+  - If target date set: `requiredPerMonth = remaining ÷ monthsLeft` (months rounded up, min 1) and `requiredPerDay = remaining ÷ daysLeft`.
+  - `pace` = average daily contribution over the last 30 days. `projectedDate = today + remaining ÷ pace` (or "not enough data" if pace = 0).
+  - Status line: "On track", "Behind by N days", or "Ahead by N days" vs target date.
+- **Milestones:** events at 25/50/75/100%. 100% sets status `ACHIEVED` and shows a celebration screen.
+- **Sweep-to-goal prompt:** after day close, if a day result is SAVED, create a pending suggestion "You saved {x} yesterday. Move it to {top-priority goal}?" with Accept / Change goal / Dismiss. Accepting creates the contribution. Suggestions expire after 3 days.
+- **Impact hint** on the quick-add sheet (optional, Phase 2): "This purchase delays {goal} by ~N days" based on pace.
+
+### 4.13 Streaks (Phase 3)
+- Per account: consecutive days with result ≥ 0. Track current and best streak. Breaking a streak shows a neutral message, never a punishing one.
+
+### 4.14 Recurring expenses (Phase 3)
+- Rent, EMI, subscriptions: amount, account, category, day of month, active flag.
+- On the due day, create a pending confirmation (not auto-posted). Confirmed recurring expenses are marked excluded-from-daily-limit.
+- Account header shows "Reserved for upcoming bills this month."
+
+### 4.15 Notifications
+- Phase 2: in-app notification center (list with unread count).
+- Phase 3: Web Push via the PWA service worker (works on Android and on iOS 16.4+ when installed to the home screen).
+- Time-based notifications are sent by the hourly job tick (§7.3), so they arrive within the hour after their scheduled time; reminder times are chosen in whole hours.
+- Types: evening log reminder (configurable hour), 80% of daily limit reached, daily limit exceeded, weekly summary ready, monthly summary ready, anomaly alert, goal milestone, salary-expected reminder, FD maturity in 7 days.
+
+### 4.16 Export (Phase 3)
+- CSV export of transactions for a date range.
+- Monthly report as PDF: a print-optimized monthly report page (`@media print` styles) that the user saves with the browser's "Save as PDF". No server-side PDF library (keeps the native image small and the free instance's CPU free).
+
+### 4.17 Settings
+Profile fields, categories (CRUD, with archive instead of delete if used), leftover policies, notification preferences, evening reminder time, anomaly sensitivity (Low/Normal/High → multiplier 4/3/2.5), data export, delete account (hard delete of all user data after password confirmation).
+
+### 4.18 Default categories (seeded per user, editable)
+Food, Groceries, Transport, Fuel, Bills & Utilities, Rent, Shopping, Health, Entertainment, Education, Family, Gifts, Personal Care, Travel, Other.
+
+---
+
+## 5. Domain model & data
+
+### 5.1 Ledger design
+- `ledger_account(id, user_id, kind, ref_id, name)` where `kind ∈ {MAIN_POOL, INCOME, ACCOUNT, EXPENSE, GOAL}` and `ref_id` points to the income source / account / category / goal.
+- `journal(id, user_id, type, business_date, occurred_at, description, period_id, reversal_of, replaces, idempotency_key, created_at)`
+  - `type ∈ {INCOME, ALLOCATION, EXPENSE, TRANSFER, GOAL_CONTRIBUTION, GOAL_WITHDRAWAL, SWEEP, REVERSAL}`
+  - unique `(user_id, idempotency_key)` when key present.
+- `posting(id, journal_id, ledger_account_id, amount NUMERIC(19,2))`. Sign convention: **positive = money into that ledger account**, negative = out. Sum per journal = 0 (DB check via deferred constraint trigger, plus domain check).
+- Balance of a ledger account = `SUM(posting.amount)`.
+- Expense metadata (category, note, excluded flag) lives in `expense_detail(journal_id, account_id, category_id, note, excluded_from_limit)`.
+- Reversed journals are excluded from reports by joining against `reversal_of`.
+
+### 5.2 Tables (Flyway)
+```
+app_user(id uuid pk, email unique, password_hash, created_at)
+refresh_token(id, user_id, token_hash, expires_at, revoked_at)
+profile(user_id pk, display_name, currency char(3), time_zone, week_start, locale)
+income_source(id, user_id, name, type, expected_amount, recurrence, day_of_month, active)
+period(id, user_id, year_month, status, opened_at, closed_at, unique(user_id, year_month))
+account(id, user_id, name, type, color, icon, sort_order, leftover_policy, leftover_target_id, archived, created_at)
+fd_details(account_id pk, principal, interest_rate, start_date, maturity_date, auto_renew)
+category(id, user_id, name, icon, archived)
+daily_limit_rule(id, account_id, amount, effective_from)
+ledger_account(...), journal(...), posting(...), expense_detail(...)
+day_result(account_id, business_date, limit_amount, spent, result, status, computed_at, pk(account_id, business_date))
+goal(id, user_id, name, icon, target_amount, target_date, priority, status, achieved_at)
+goal_milestone(goal_id, percent, reached_at)
+sweep_suggestion(id, user_id, account_id, goal_id, amount, business_date, status, expires_at)
+anomaly_alert(id, user_id, account_id, category_id, scope DAY|WEEK, business_date, observed, baseline, ratio, message, label NULL|EXPECTED|ONE_TIME, created_at)
+period_summary(id, user_id, scope DAY|WEEK|MONTH, account_id NULL, start_date, end_date, payload jsonb, created_at)
+notification(id, user_id, type, title, body, payload jsonb, read_at, created_at)
+recurring_expense(...)            -- Phase 3
+allocation_template(...)          -- Phase 3
+streak(account_id pk, current, best, updated_at)  -- Phase 3
+job_run(job, user_id, run_key, completed_at, pk(job, user_id, run_key))  -- idempotency for schedulers
+```
+Indexes: `posting(ledger_account_id)`, `journal(user_id, business_date)`, `expense_detail(account_id, category_id)`, `day_result(account_id, business_date)`.
+
+---
+
+## 6. REST API
+
+Base path `/api/v1`. JSON. Amounts as strings. Dates `YYYY-MM-DD`, timestamps ISO-8601 with offset. Errors as RFC 7807 with `code`. List endpoints use cursor pagination (`?limit=&cursor=`).
+
+| Area | Endpoints |
+|---|---|
+| Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` |
+| Profile | `GET/PUT /profile`, `POST /profile/onboarding` |
+| Income | `GET/POST /income-sources`, `PUT/DELETE /income-sources/{id}`, `POST /incomes` (record received) |
+| Pool | `GET /pool` (balance, income this period, allocated this period) |
+| Periods | `GET /periods/current`, `GET /periods/{yyyy-mm}`, `POST /periods/{yyyy-mm}/close` (non-prod only) |
+| Accounts | `GET/POST /accounts`, `GET/PUT/DELETE /accounts/{id}`, `GET /accounts/{id}/overview` (header values §4.8) |
+| Allocations | `POST /allocations` `{toType: ACCOUNT\|GOAL, toId, amount}` |
+| Transfers | `POST /transfers` `{from, to, amount, note}` |
+| Daily limit | `GET/PUT /accounts/{id}/daily-limit` |
+| Expenses | `GET /accounts/{id}/expenses?from&to&category`, `POST /expenses`, `PUT /expenses/{journalId}`, `DELETE /expenses/{journalId}` |
+| Day results | `GET /accounts/{id}/day-results?from&to` |
+| Categories | `GET/POST /categories`, `PUT/DELETE /categories/{id}` |
+| Goals | `GET/POST /goals`, `GET/PUT/DELETE /goals/{id}`, `POST /goals/{id}/contributions`, `POST /goals/{id}/withdrawals`, `PUT /goals/priorities` |
+| Sweeps | `GET /sweep-suggestions`, `POST /sweep-suggestions/{id}/accept`, `POST /sweep-suggestions/{id}/dismiss` |
+| Insights | `GET /insights/daily?date&accountId`, `GET /insights/weekly?weekStart&accountId`, `GET /insights/monthly?month`, `GET /insights/heatmap?month&accountId`, `GET /insights/anomalies?from&to`, `POST /insights/anomalies/{id}/label` |
+| Notifications | `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/read-all`, `POST /push-subscriptions` (Phase 3) |
+| Export | `GET /export/transactions.csv?from&to`, `GET /export/monthly-report.pdf?month` (Phase 3) |
+
+OpenAPI: generate with springdoc-openapi; frontend types generated from the OpenAPI spec (`openapi-typescript`).
+
+Stable error codes: `VALIDATION_FAILED`, `NOT_FOUND`, `PERIOD_CLOSED`, `INSUFFICIENT_POOL`, `ACCOUNT_NOT_EMPTY`, `ACCOUNT_TYPE_LOCKED`, `DUPLICATE_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `EMAIL_TAKEN`, `RATE_LIMITED`, `INTERNAL_ERROR`. `VALIDATION_FAILED` responses carry an `errors` object of `field → message`.
+
+Also public, outside `/api/v1`: `GET /api/v1/ping` (no DB), `GET /actuator/health/liveness` (no DB), `POST /internal/jobs/tick` (`X-Job-Token`). OpenAPI JSON at `/v3/api-docs` in non-prod profiles only.
+
+---
+
+## 7. Backend architecture
+
+### 7.1 Modular monolith (Spring Modulith)
+| Module | Owns |
+|---|---|
+| identity | users, auth, tokens |
+| profile | profile, onboarding, time zone utilities |
+| ledger | ledger accounts, journals, postings, balance queries, journal invariant |
+| budgeting | periods, allocations, month close orchestration, leftover policies |
+| accounts | accounts, FD details, daily limit rules, account overview |
+| transactions | expenses, categories, transfers, recurring expenses |
+| goals | goals, contributions, milestones, sweep suggestions |
+| insights | day results, summaries, anomaly detection, heatmap, (later) ML |
+| notifications | notification center, web push |
+| shared | Money, BusinessDate, exceptions |
+
+Only `ledger` writes journals/postings; other modules call `LedgerService.post(JournalCommand)`.
+
+### 7.2 Events
+`ExpenseRecorded`, `ExpenseReversed`, `DayClosed(userId, accountId, date)`, `WeekClosed`, `MonthClosed`, `GoalMilestoneReached`, `AnomalyDetected`, `SweepSuggested`. Use Spring Modulith's event publication registry so events survive restarts.
+
+### 7.3 Scheduled work on a host that sleeps
+The free API instance scales to zero when idle, so in-process timers are unreliable. All period processing goes through one idempotent `JobRunner.runDueFor(userId, now)` that closes every day/week/month that has ended in the user's time zone and hasn't been closed yet (catching up on any number of missed days, oldest first).
+
+It is triggered from three places:
+1. **Lazy catch-up:** an interceptor calls it (at most once per user per 5 minutes) on authenticated requests, before the response is built. The user always sees up-to-date day results, even if no cron ran.
+2. **Hourly tick:** cron-job.org (free) calls `POST /internal/jobs/tick` with header `X-Job-Token` (secret env var). This wakes the instance, runs `runDueFor` for every user, and sends due notifications (evening reminder, summaries ready). Returns `202` with a count. Rejects calls without the valid token (`401`).
+3. **Nightly GitHub Actions workflow** (§14) runs ML batch jobs directly against the database.
+
+Rules:
+- Every unit of work is idempotent, keyed in `job_run(job, user_id, run_key)` (e.g. `DAY_CLOSE / user / 2026-11-24`), inserted in the same transaction as the work.
+- Concurrency (tick and lazy catch-up at the same time) is handled with a Postgres advisory lock per user (`pg_try_advisory_xact_lock`). No ShedLock needed.
+- Because day results are derived data, a late close produces exactly the same numbers as an on-time close.
+
+### 7.4 Cross-cutting
+- Security: stateless JWT filter; CORS restricted to frontend origin; rate-limit auth endpoints (Bucket4j).
+- Observability: Spring Boot Actuator (health, metrics), structured JSON logs with request ID.
+- Config via environment variables; profiles `local`, `test`, `prod`.
+
+---
+
+## 8. Frontend (mobile-first PWA)
+
+### 8.1 Navigation
+Bottom nav: **Home · Accounts · (+) Add · Goals · Insights**. Settings via avatar on Home.
+
+### 8.2 Screens
+| Screen | Content |
+|---|---|
+| Login / Register | Email, password. |
+| Onboarding | 4-step wizard (§4.2). |
+| Home | Main pool balance and unallocated amount; account cards (balance, today's limit ring); pending sweep suggestions; latest anomaly alert; goal progress strip. |
+| Account detail | Header values (§4.8), runway warning, today's ring, week mini-bar, expense list grouped by day with day result badges, FAB quick-add. Tabs: Today · Week · Month. |
+| Quick-add sheet | Amount keypad first (large), account picker (defaults to last used), category chips (most used first), optional note, date (defaults now), "exclude from daily limit" toggle. |
+| Expense edit | Same form; delete with confirm. |
+| Weekly summary | §4.10 weekly content. |
+| Monthly summary | §4.10 monthly content incl. heatmap. |
+| Goals list | Cards with image, progress bar, remaining, projected date, status line. |
+| Goal detail | Progress ring, required per month/day, contribution history, contribute/withdraw buttons, milestones. |
+| Insights | Anomaly list with Expected/One-time buttons; links to week/month summaries. |
+| Notifications | List, mark read. |
+| Settings | §4.17. |
+
+### 8.3 UX rules
+- Primary actions in the bottom 40% of the screen. Touch targets ≥ 44px.
+- Saved/exceeded shown with text + icon + color.
+- Skeleton loaders, optimistic UI for quick-add (rolled back on error).
+- Dark mode via `prefers-color-scheme`.
+- Installable PWA: manifest, icons, service worker caching app shell. Offline expense queue in IndexedDB is Phase 3 (sync with `Idempotency-Key`).
+
+---
+
+## 9. Non-functional requirements
+- p95 API latency < 300 ms for reads at 10k journals per user, once the instance is warm. Cold start (instance waking) is accepted on the free tier; the native image itself must be ready in < 2 s after the container starts.
+- API container memory: < 256 MB RSS under normal load (free instance limit is 512 MB).
+- Database: stays well inside the Neon free limit (1 GB per project); see §14 for budgets.
+- All money and date logic covered by unit tests; ≥ 80% line coverage in `ledger`, `budgeting`, `insights`, `goals`.
+- No PII in logs (no emails, no amounts with notes).
+- HTTPS only in prod; secure headers.
+- Backups: daily Postgres dump in prod (documented in runbook).
+
+---
+
+## 10. Testing requirements
+- **Ledger invariants:** every journal sums to zero; reversal restores balances; property-based tests (jqwik) for random journal sequences.
+- **Daily limit:** the §4.8 worked example; limit change mid-month; excluded expenses; edit of a past day recomputes its result.
+- **Time zones:** an expense at 23:30 in Asia/Colombo and one at 00:30 land on different business dates; a user in UTC−8 and one in UTC+5:30 get day close at their own midnight (use a fixed `Clock`).
+- **Month close:** each leftover policy; negative balance carried; idempotent re-run; transactions into closed period rejected.
+- **Goals:** required-per-month math, projected date, milestones fire once each.
+- **Anomaly rules:** learning gate; MAD = 0 fallback; minimum absolute threshold; "one-time" labels excluded from baseline.
+- **Modulith:** `ApplicationModules.of(App.class).verify()` passes.
+- **API:** Testcontainers integration tests for each endpoint group including data isolation (user A cannot read user B's data → 404).
+- **Frontend:** Vitest + Testing Library for components; Playwright smoke test of onboarding → add expense → see day result (mobile viewport).
+
+---
+
+## 11. Delivery phases & acceptance criteria
+
+### Phase 0 — Foundation
+Monorepo, Docker Compose, Maven + Vite projects, CI pipeline, Flyway baseline, Modulith skeleton, auth (register/login/refresh/logout), profile + onboarding API, frontend shell with routing, bottom nav, login/register, typed API client.
+Also in Phase 0: the full free deployment pipeline from §14 (native image build, GHCR push, Koyeb deploy, Neon database, Vercel frontend with `/api` rewrite, cron-job.org tick).
+**Done when:** a user can register, log in, and complete the profile step **on the deployed URLs**, the app recovers from a cold start without showing an error, and CI is green.
+
+### Phase 1 — MVP core
+Ledger module; income sources & record income; periods; accounts CRUD/archive; allocations; transfers; categories (seeded); expenses (create/edit/delete via reversal); daily limit rules; day close scheduler; account overview header; runway warning; month close with leftover policies; Home, Account detail, Quick-add, Onboarding wizard complete; daily ring + basic monthly category donut.
+**Done when:** §4.8 worked example passes end-to-end through the API and is visible in the UI; month close works for all policies; all §10 ledger/daily-limit/time-zone/month-close tests pass.
+
+### Phase 2 — Insights & goals
+Weekly and monthly summaries (snapshots + live), heatmap, month-over-month trend, rule-based anomaly detection with labels, goals with contributions/withdrawals/milestones/projection, sweep-to-goal suggestions, in-app notifications, impact hint.
+**Done when:** a seeded 60-day demo dataset produces correct summaries, at least one specific anomaly message, and goal projections; tests in §10 for goals and anomalies pass.
+
+### Phase 3 — Habits & reliability
+Recurring expenses, allocation templates, FD tracking and maturity reminder, streaks, Web Push, PWA install + offline expense queue with idempotent sync, CSV/PDF export.
+**Done when:** expenses added offline sync without duplicates after reconnect; push notification received on an installed Android PWA.
+
+### Phase 4 — ML (free: batch on GitHub Actions, lightweight inference in the API)
+The free API instance (512 MB, fractional CPU, native image) must not train models or load ML libraries. Split the work:
+
+**`/ml-batch` (plain JVM Java CLI, Tribuo, Apache 2.0), run nightly by GitHub Actions:**
+- `train-anomaly`: for each account with ≥ 90 days of data, train a one-class model (Tribuo one-class SVM) on features: amount, category, weekday, day-of-month, days since last income, 7-day rolling spend, % of daily limit used. Excludes expenses labeled ONE_TIME.
+- `score-anomaly`: score the previous day's expenses with the trained model and write `anomaly_alert` rows with `source = ML` and `model_version`. Explanation text is still generated by the rule/statistics layer (baseline vs observed); ML-only alerts without a meaningful statistical explanation are dropped.
+- `forecast`: Holt-Winters with weekly seasonality per account → writes `forecast(account_id, period_id, projected_spend, projected_balance, computed_at)`. The API shows "Projected month-end spend" and "likely overspend by X" from this table.
+- `train-category`: builds Naive Bayes token statistics from the user's own labeled notes → writes `category_token_stats(user_id, token, category_id, count)` plus category priors.
+- Writes `ml_run(id, job, started_at, finished_at, metrics jsonb)` (forecast MAE, category accuracy on a holdout).
+
+**`/backend` (native image) — inference only, no ML library:**
+- `CategoryClassifier`: plain-Java Naive Bayes scoring over `category_token_stats` (a few dozen lines, no reflection), falling back to keyword rules and then to most-used category.
+- `EnsembleDetector`: merges RULE and ML alerts for the same account/category/day into one alert.
+
+**GitHub Actions budget:** one nightly job of a few minutes. Make the repository public or keep the job well under the monthly free minutes of a private repo.
+
+**Done when:** on the demo dataset, the nightly workflow runs green against Neon, ensemble alerts are a superset of rule alerts with explanations, forecasts appear in the account screen, and `ml_run.metrics` records forecast error and category accuracy.
+
+### Phase 5 — Family sharing (optional)
+Household entity, member invitations, shared FAMILY accounts with per-member attribution, role-based permissions.
+
+---
+
+## 12. Seed / demo data
+Provide a `local`-profile seeder that creates a demo user with 60 days of realistic expenses (weekday/weekend patterns, a salary each month, two accounts with daily limits, one goal, and a few deliberate spikes) so summaries, heatmaps, and anomalies are testable immediately.
+
+---
+
+## 13. Out of scope for v1
+Bank/SMS integration, multi-currency, investments tracking beyond FD, native mobile apps, social features.
+
+---
+
+## 14. Free deployment & hosting
+
+Goal: run the whole system at $0/month for personal use. Free-tier terms change often, so the design stays portable (one Docker image + standard Postgres) and every limit below must be re-checked before go-live.
+
+### 14.1 Topology
+```
+Browser / installed PWA
+   │  https://<app>.vercel.app
+   ▼
+Vercel (Hobby) — static Vite build + PWA service worker
+   │  rewrite /api/*  →  https://<api>.koyeb.app/api/*
+   ▼
+Koyeb free instance — Spring Boot native image (Docker, from GHCR)
+   │  JDBC over TLS
+   ▼
+Neon free — PostgreSQL (scale to zero)
+   ▲
+   ├── cron-job.org — hourly POST /internal/jobs/tick (wakes API)
+   └── GitHub Actions — CI/CD + nightly /ml-batch run (direct DB connection)
+```
+
+### 14.2 Components
+| Concern | Service | Free-tier facts to design around |
+|---|---|---|
+| Frontend | **Vercel Hobby** | Static hosting, global CDN, auto-deploy from GitHub. Hobby is for personal, non-commercial use. |
+| API | **Koyeb free instance** (primary) | One free web service per org: 512 MB RAM, 0.1 vCPU, 2 GB disk; scales to zero after 1 hour without traffic. |
+| API fallback | **Render free web service** | Spins down after 15 min idle; wake-up takes about a minute; 750 instance hours/month. |
+| Database | **Neon Free** | 1 GB storage per project, 100 CU-hours compute per project per month, scales to zero when idle. Do **not** use Render's or Koyeb's free Postgres (time-limited/expiring). |
+| Container registry | GitHub Container Registry | Free for this use. |
+| CI/CD + ML batch | GitHub Actions | Unlimited minutes for public repos; a monthly minutes quota for private repos. |
+| External cron | cron-job.org | Free HTTP cron, hourly is enough. |
+| Web Push | VAPID (self-generated keys) | No third-party service needed. |
+| Errors/logs | Platform logs (Koyeb/Vercel) | Optional later: a free error-tracking tier. |
+
+Always-on alternative (no cold starts, more ops work): an Oracle Cloud Always Free Ampere VM running Docker Compose. Its free allowance was cut in 2026 to 2 OCPU / 12 GB, capacity is often unavailable, and idle instances can be reclaimed, so treat it as an optional later migration, not the default.
+
+### 14.3 Why these technical choices
+- **GraalVM native image:** a JVM Spring Boot app on 0.1 vCPU would take tens of seconds to start and use most of the 512 MB. A native image starts in about a second with a fraction of the memory, which makes scale-to-zero acceptable.
+- **No in-process schedulers:** the instance sleeps; see §7.3 (lazy catch-up + hourly tick + idempotent jobs).
+- **ML in GitHub Actions:** training needs CPU and memory the free instance doesn't have, and ML libraries complicate native images. The API only reads precomputed results (§11 Phase 4).
+- **Same-origin `/api` rewrite on Vercel:** keeps the refresh-token cookie first-party (SameSite=Strict works) and removes CORS.
+- **Neon budget:** the API must not query the database on health checks or wake-up pings. The hourly tick touches the DB briefly; Neon then scales back to zero. Expected usage for one user: a small fraction of 100 CU-hours and well under 50 MB of data per year.
+
+### 14.4 Configuration (environment variables)
+`SPRING_PROFILES_ACTIVE=prod`, `DATABASE_URL` (Neon **direct, non-pooled** connection in JDBC form, `jdbc:postgresql://HOST/DB?sslmode=require`. Flyway's session-level migration lock does not work through a transaction-mode pooler; see ADR 0002), `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `JWT_SECRET`, `JOB_TOKEN`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `APP_BASE_URL`. Secrets live in Koyeb/GitHub secret stores, never in the repo.
+
+Spring prod settings: Hikari `maximum-pool-size=3`, `minimum-idle=0`, `idle-timeout=60s`; Flyway runs on startup; actuator exposes only `health` (liveness, no DB indicator) and `info`.
+
+### 14.5 Pipelines (`.github/workflows/`)
+- `ci.yml` (every push/PR): backend `mvnw verify` with Testcontainers, frontend lint/test/build, `ml-batch` tests.
+- `deploy-api.yml` (push to `main`): build native image in Docker (multi-stage, GraalVM builder → distroless/minimal runtime) → push to GHCR → trigger Koyeb redeploy → smoke test `GET /actuator/health/liveness` and `GET /api/v1/ping`.
+- Frontend: Vercel's GitHub integration builds and deploys automatically; `vercel.json` holds the `/api/*` rewrite and SPA fallback.
+- `ml-nightly.yml` (cron, e.g. 01:30 UTC): build `/ml-batch`, run `train-category`, `train-anomaly`, `score-anomaly`, `forecast` against Neon using a dedicated DB role with access only to the tables it needs.
+- Database backups: `backup.yml` weekly `pg_dump` from Neon, encrypted with a passphrase secret, kept as a GitHub Actions artifact (short retention) — in addition to Neon's built-in restore window.
+
+### 14.6 Acceptance checks for the deployment
+- Fresh clone + documented env vars → deployed system in under an hour (README "Deploy for free" section).
+- After 2+ hours idle, opening the PWA shows cached data immediately, then fresh data once the API wakes, with no error screen.
+- Skipping cron for 3 days, then opening the app, produces the same day results as if every close had run on time.
+- Monthly Neon compute stays within the free allowance (check the Neon dashboard after the first month).

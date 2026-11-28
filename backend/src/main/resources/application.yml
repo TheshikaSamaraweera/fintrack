@@ -1,0 +1,66 @@
+spring:
+  application:
+    name: fintrack-api
+  profiles:
+    default: local
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/fintrack}
+    username: ${DATABASE_USERNAME:fintrack}
+    password: ${DATABASE_PASSWORD:fintrack}
+    hikari:
+      maximum-pool-size: 3
+      minimum-idle: 0
+      idle-timeout: 60000
+      max-lifetime: 300000
+      connection-timeout: 30000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+  modulith:
+    events:
+      republish-outstanding-events-on-restart: true
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: native
+  error:
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    # Health checks / wake-up pings must not touch the database (keeps Neon asleep).
+    db:
+      enabled: false
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+
+app:
+  auth:
+    jwt-secret: ${JWT_SECRET:}
+    access-token-ttl: 15m
+    refresh-token-ttl: 30d
+    cookie-secure: true
+    cookie-name: fintrack_rt
+    rate-limit-per-minute: 10
+  jobs:
+    token: ${JOB_TOKEN:}
+    lazy-catch-up-interval: 5m

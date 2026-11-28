@@ -1,0 +1,101 @@
+name: Deploy API
+
+# Builds the GraalVM native image, smoke-tests it against a throwaway Postgres,
+# pushes it to GHCR and tells Koyeb to redeploy. See README "Deploy for free".
+on:
+  push:
+    branches: [main]
+    paths: ['backend/**', '.github/workflows/deploy-api.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-test-deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      KOYEB_CONFIGURED: ${{ secrets.KOYEB_TOKEN != '' }}
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: fintrack
+          POSTGRES_USER: fintrack
+          POSTGRES_PASSWORD: fintrack
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U fintrack" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image name
+        id: img
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrack-api" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build native image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          load: true
+          tags: ${{ steps.img.outputs.name }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test native image (startup, migrations, auth)
+        run: |
+          docker run -d --name api --network host \
+            -e SPRING_PROFILES_ACTIVE=prod \
+            -e DATABASE_URL=jdbc:postgresql://localhost:5432/fintrack \
+            -e DATABASE_USERNAME=fintrack -e DATABASE_PASSWORD=fintrack \
+            -e JWT_SECRET=ci-smoke-secret-ci-smoke-secret-0123456789 \
+            -e JOB_TOKEN=ci-job-token \
+            ${{ steps.img.outputs.name }}:${{ github.sha }}
+          for i in $(seq 1 30); do curl -sf localhost:8080/actuator/health/liveness && break; sleep 1; done
+          curl -sf localhost:8080/api/v1/ping
+          TOKEN=$(curl -sf -X POST localhost:8080/api/v1/auth/register -H 'Content-Type: application/json' \
+            -d '{"email":"smoke@example.com","password":"smoke-test-pass"}' | jq -r .accessToken)
+          curl -sf -X POST localhost:8080/api/v1/profile/onboarding -H "Authorization: Bearer $TOKEN" \
+            -H 'Content-Type: application/json' -d '{"displayName":"Smoke","currency":"LKR","timeZone":"Asia/Colombo"}'
+          curl -sf -X POST localhost:8080/internal/jobs/tick -H 'X-Job-Token: ci-job-token'
+          echo; docker stats --no-stream api
+      - name: API logs on failure
+        if: failure()
+        run: docker logs api || true
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image
+        run: |
+          docker tag ${{ steps.img.outputs.name }}:${{ github.sha }} ${{ steps.img.outputs.name }}:latest
+          docker push ${{ steps.img.outputs.name }}:${{ github.sha }}
+          docker push ${{ steps.img.outputs.name }}:latest
+
+      - name: Redeploy on Koyeb
+        if: ${{ env.KOYEB_CONFIGURED == 'true' }}
+        env:
+          KOYEB_TOKEN: ${{ secrets.KOYEB_TOKEN }}
+          KOYEB_SERVICE_ID: ${{ secrets.KOYEB_SERVICE_ID }}
+        run: |
+          curl -sf -X POST "https://app.koyeb.com/v1/services/${KOYEB_SERVICE_ID}/redeploy" \
+            -H "Authorization: Bearer ${KOYEB_TOKEN}" -H 'Content-Type: application/json' -d '{}'
+
+      - name: Smoke test production
+        if: ${{ vars.API_BASE_URL != '' }}
+        run: |
+          for i in $(seq 1 60); do
+            curl -sf "${{ vars.API_BASE_URL }}/actuator/health/liveness" && break; sleep 10
+          done
+          curl -sf "${{ vars.API_BASE_URL }}/api/v1/ping"

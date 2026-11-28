@@ -1,0 +1,12 @@
+logging:
+  structured:
+    format:
+      console: ecs
+
+springdoc:
+  api-docs:
+    enabled: false
+
+app:
+  auth:
+    cookie-secure: true

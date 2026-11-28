@@ -1,0 +1,7 @@
+# Local development only. Never use these secrets anywhere else.
+app:
+  auth:
+    jwt-secret: ${JWT_SECRET:local-dev-secret-change-me-0123456789abcdef}
+    cookie-secure: false
+  jobs:
+    token: ${JOB_TOKEN:local-dev-job-token}
