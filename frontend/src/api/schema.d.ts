@@ -36,7 +36,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/expenses/{id}": {
+    "/api/v1/goals/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -52,6 +52,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/goals/priorities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["priorities"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/expenses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_2"];
+        put: operations["update_3"];
+        post?: never;
+        delete: operations["delete_2"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/categories/{id}": {
         parameters: {
             query?: never;
@@ -60,9 +92,9 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["update_3"];
+        put: operations["update_4"];
         post?: never;
-        delete: operations["delete_2"];
+        delete: operations["delete_3"];
         options?: never;
         head?: never;
         patch?: never;
@@ -75,10 +107,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get_2"];
-        put: operations["update_4"];
+        get: operations["get_3"];
+        put: operations["update_5"];
         post?: never;
-        delete: operations["delete_3"];
+        delete: operations["delete_4"];
         options?: never;
         head?: never;
         patch?: never;
@@ -132,6 +164,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sweep-suggestions/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["dismiss"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sweep-suggestions/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/profile/onboarding": {
         parameters: {
             query?: never;
@@ -158,6 +222,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["close"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["readAll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/insights/anomalies/{id}/label": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["label"];
         delete?: never;
         options?: never;
         head?: never;
@@ -196,6 +308,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_1"];
+        put?: never;
+        post: operations["create_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/goals/{id}/withdrawals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["withdraw"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/goals/{id}/contributions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["contribute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/expenses": {
         parameters: {
             query?: never;
@@ -205,7 +365,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["create_1"];
+        post: operations["create_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -219,9 +379,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_1"];
+        get: operations["list_2"];
         put?: never;
-        post: operations["create_2"];
+        post: operations["create_3"];
         delete?: never;
         options?: never;
         head?: never;
@@ -315,9 +475,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_2"];
+        get: operations["list_3"];
         put?: never;
-        post: operations["create_3"];
+        post: operations["create_4"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sweep-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["pending"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -363,7 +539,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get_3"];
+        get: operations["get_4"];
         put?: never;
         post?: never;
         delete?: never;
@@ -388,6 +564,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_4"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/insights/weekly": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["weekly"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/insights/monthly": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["monthly"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/insights/heatmap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["heatmap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/insights/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["daily"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/insights/category-breakdown": {
         parameters: {
             query?: never;
@@ -396,6 +652,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["categoryBreakdown"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/insights/anomalies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["anomalies"];
         put?: never;
         post?: never;
         delete?: never;
@@ -443,7 +715,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_3"];
+        get: operations["list_5"];
         put?: never;
         post?: never;
         delete?: never;
@@ -463,6 +735,8 @@ export interface components {
             /** @enum {string} */
             weekStart?: "MONDAY" | "TUESDAY" | "WEDNESDAY" | "THURSDAY" | "FRIDAY" | "SATURDAY" | "SUNDAY";
             locale?: string;
+            /** @enum {string} */
+            anomalySensitivity?: "LOW" | "NORMAL" | "HIGH";
         };
         ProfileResponse: {
             onboarded?: boolean;
@@ -472,6 +746,8 @@ export interface components {
             /** @enum {string} */
             weekStart?: "MONDAY" | "TUESDAY" | "WEDNESDAY" | "THURSDAY" | "FRIDAY" | "SATURDAY" | "SUNDAY";
             locale?: string;
+            /** @enum {string} */
+            anomalySensitivity?: "LOW" | "NORMAL" | "HIGH";
         };
         IncomeSourceRequest: {
             name?: string;
@@ -492,6 +768,48 @@ export interface components {
             recurrence?: "MONTHLY" | "ONE_TIME";
             /** Format: int32 */
             dayOfMonth?: number;
+        };
+        GoalRequest: {
+            name?: string;
+            icon?: string;
+            targetAmount?: string;
+            targetDate?: string;
+        };
+        GoalProjection: {
+            saved?: string;
+            remaining?: string;
+            /** Format: int32 */
+            progressPercent?: number;
+            requiredPerMonth?: string;
+            requiredPerDay?: string;
+            pacePerDay?: string;
+            /** Format: date */
+            projectedDate?: string;
+            /** @enum {string} */
+            pace?: "ACHIEVED" | "ON_TRACK" | "AHEAD" | "BEHIND" | "NO_TARGET_DATE" | "NOT_ENOUGH_DATA";
+            /** Format: int64 */
+            days?: number;
+            statusLine?: string;
+        };
+        GoalView: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+            icon?: string;
+            targetAmount?: string;
+            /** Format: date */
+            targetDate?: string;
+            /** Format: int32 */
+            priority?: number;
+            /** @enum {string} */
+            status?: "ACTIVE" | "ACHIEVED" | "ARCHIVED";
+            /** Format: date-time */
+            achievedAt?: string;
+            contributedLast30Days?: string;
+            projection?: components["schemas"]["GoalProjection"];
+        };
+        PrioritiesRequest: {
+            goalIds?: string[];
         };
         ExpenseRequest: {
             accountId?: string;
@@ -558,7 +876,7 @@ export interface components {
             /** Format: int32 */
             sortOrder?: number;
             /** @enum {string} */
-            leftoverPolicy?: "CARRY_FORWARD" | "SWEEP_TO_POOL" | "SWEEP_TO_ACCOUNT";
+            leftoverPolicy?: "CARRY_FORWARD" | "SWEEP_TO_POOL" | "SWEEP_TO_ACCOUNT" | "SWEEP_TO_GOAL";
             /** Format: uuid */
             leftoverTargetId?: string;
             archived?: boolean;
@@ -606,6 +924,28 @@ export interface components {
             from?: string;
             to?: string;
         };
+        SuggestionView: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            accountId?: string;
+            accountName?: string;
+            /** Format: uuid */
+            goalId?: string;
+            goalName?: string;
+            amount?: string;
+            /** Format: date */
+            businessDate?: string;
+            /** Format: date */
+            expiresOn?: string;
+            status?: string;
+            /** Format: uuid */
+            journalId?: string;
+            message?: string;
+        };
+        AcceptRequest: {
+            goalId?: string;
+        };
         PeriodResponse: {
             yearMonth?: string;
             /** @enum {string} */
@@ -619,10 +959,41 @@ export interface components {
             /** Format: int64 */
             daysLeft?: number;
         };
+        LabelRequest: {
+            label?: string;
+        };
+        AlertView: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            accountId?: string;
+            accountName?: string;
+            /** Format: uuid */
+            categoryId?: string;
+            categoryName?: string;
+            scope?: string;
+            /** Format: date */
+            businessDate?: string;
+            observed?: string;
+            baseline?: string;
+            ratio?: number;
+            message?: string;
+            label?: string;
+            /** Format: date-time */
+            createdAt?: string;
+        };
         IncomeRequest: {
             incomeSourceId?: string;
             amount?: string;
             date?: string;
+        };
+        WithdrawalRequest: {
+            to?: string;
+            amount?: string;
+        };
+        ContributionRequest: {
+            from?: string;
+            amount?: string;
         };
         CredentialsRequest: {
             /** Format: email */
@@ -657,12 +1028,89 @@ export interface components {
             /** Format: date-time */
             time?: string;
         };
-        CategoryBreakdown: {
-            month?: string;
+        NotificationPage: {
+            items?: components["schemas"]["NotificationView"][];
+            /** Format: int32 */
+            unreadCount?: number;
+            nextCursor?: string;
+        };
+        NotificationView: {
+            /** Format: uuid */
+            id?: string;
+            /** @enum {string} */
+            type?: "LIMIT_NEAR" | "LIMIT_EXCEEDED" | "WEEKLY_SUMMARY" | "MONTHLY_SUMMARY" | "ANOMALY" | "GOAL_MILESTONE" | "SALARY_EXPECTED";
+            title?: string;
+            body?: string;
+            link?: string;
+            read?: boolean;
+            /** Format: date-time */
+            createdAt?: string;
+        };
+        AccountWeek: {
             /** Format: uuid */
             accountId?: string;
-            total?: string;
-            categories?: components["schemas"]["CategoryTotal"][];
+            name?: string;
+            color?: string;
+            spent?: string;
+            netResult?: string;
+            /** Format: int32 */
+            savedDays?: number;
+            /** Format: int32 */
+            exceededDays?: number;
+            days?: components["schemas"]["DayBar"][];
+        };
+        CategoryTrend: {
+            /** Format: uuid */
+            categoryId?: string;
+            name?: string;
+            icon?: string;
+            amount?: string;
+            fourWeekAverage?: string;
+            /** Format: int32 */
+            changePercent?: number;
+        };
+        DayBar: {
+            /** Format: date */
+            date?: string;
+            spent?: string;
+            limit?: string;
+            /** @enum {string} */
+            status?: "SAVED" | "EXCEEDED" | "ON_TARGET";
+            result?: string;
+        };
+        WeeklyResponse: {
+            summary?: components["schemas"]["WeeklySummary"];
+            closed?: boolean;
+            anomalies?: components["schemas"]["AlertView"][];
+        };
+        WeeklySummary: {
+            /** Format: date */
+            weekStart?: string;
+            /** Format: date */
+            weekEnd?: string;
+            /** Format: uuid */
+            accountId?: string;
+            totalSpent?: string;
+            netResult?: string;
+            /** Format: int32 */
+            savedDays?: number;
+            /** Format: int32 */
+            exceededDays?: number;
+            accounts?: components["schemas"]["AccountWeek"][];
+            topCategories?: components["schemas"]["CategoryTrend"][];
+        };
+        AccountMonth: {
+            /** Format: uuid */
+            accountId?: string;
+            name?: string;
+            color?: string;
+            allocated?: string;
+            spent?: string;
+            netResult?: string;
+            /** Format: int32 */
+            savedDays?: number;
+            /** Format: int32 */
+            exceededDays?: number;
         };
         CategoryTotal: {
             /** Format: uuid */
@@ -672,6 +1120,116 @@ export interface components {
             amount?: string;
             /** Format: int32 */
             count?: number;
+        };
+        DayHighlight: {
+            /** Format: uuid */
+            accountId?: string;
+            accountName?: string;
+            /** Format: date */
+            date?: string;
+            result?: string;
+        };
+        GoalProgress: {
+            /** Format: uuid */
+            goalId?: string;
+            name?: string;
+            icon?: string;
+            target?: string;
+            saved?: string;
+            contributed?: string;
+            /** Format: int32 */
+            progressPercent?: number;
+        };
+        MonthlyResponse: {
+            summary?: components["schemas"]["MonthlySummary"];
+            closed?: boolean;
+        };
+        MonthlySummary: {
+            month?: string;
+            /** Format: date */
+            start?: string;
+            /** Format: date */
+            end?: string;
+            totals?: components["schemas"]["Totals"];
+            accounts?: components["schemas"]["AccountMonth"][];
+            categories?: components["schemas"]["CategoryTotal"][];
+            trend?: components["schemas"]["TrendPoint"][];
+            bestDay?: components["schemas"]["DayHighlight"];
+            worstDay?: components["schemas"]["DayHighlight"];
+            goals?: components["schemas"]["GoalProgress"][];
+        };
+        Totals: {
+            income?: string;
+            allocated?: string;
+            spent?: string;
+            saved?: string;
+            goalContributions?: string;
+            poolChange?: string;
+        };
+        TrendPoint: {
+            month?: string;
+            spent?: string;
+        };
+        HeatDay: {
+            /** Format: date */
+            date?: string;
+            kind?: string;
+            spent?: string;
+            limit?: string;
+            result?: string;
+            /** Format: int32 */
+            intensity?: number;
+        };
+        Heatmap: {
+            month?: string;
+            /** Format: uuid */
+            accountId?: string;
+            days?: components["schemas"]["HeatDay"][];
+        };
+        DailyInsight: {
+            /** Format: date */
+            date?: string;
+            /** Format: uuid */
+            accountId?: string;
+            closed?: boolean;
+            limit?: string;
+            limitSpent?: string;
+            totalSpent?: string;
+            result?: string;
+            /** @enum {string} */
+            status?: "SAVED" | "EXCEEDED" | "ON_TARGET";
+            categories?: components["schemas"]["CategoryTotal"][];
+        };
+        CategoryBreakdown: {
+            month?: string;
+            /** Format: uuid */
+            accountId?: string;
+            total?: string;
+            categories?: components["schemas"]["CategoryTotal"][];
+        };
+        GoalDetail: {
+            goal?: components["schemas"]["GoalView"];
+            milestones?: components["schemas"]["Milestone"][];
+            history?: components["schemas"]["HistoryEntry"][];
+        };
+        HistoryEntry: {
+            /** Format: uuid */
+            journalId?: string;
+            /** @enum {string} */
+            type?: "INCOME" | "ALLOCATION" | "EXPENSE" | "TRANSFER" | "GOAL_CONTRIBUTION" | "GOAL_WITHDRAWAL" | "SWEEP" | "REVERSAL";
+            amount?: string;
+            /** Format: date */
+            businessDate?: string;
+            /** Format: date-time */
+            occurredAt?: string;
+            counterparty?: string;
+            description?: string;
+        };
+        Milestone: {
+            /** Format: int32 */
+            percent?: number;
+            /** Format: date-time */
+            reachedAt?: string;
         };
         AccountOverview: {
             /** Format: uuid */
@@ -686,6 +1244,14 @@ export interface components {
             netSavedThisPeriod?: string;
             safeToSpendPerDay?: string;
             runway?: components["schemas"]["RunwayWarning"];
+            learning?: components["schemas"]["Learning"];
+        };
+        Learning: {
+            /** Format: int32 */
+            days?: number;
+            /** Format: int32 */
+            required?: number;
+            ready?: boolean;
         };
         RunwayWarning: {
             /** Format: date */
@@ -830,12 +1396,104 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ExpenseResponse"];
+                    "*/*": components["schemas"]["GoalDetail"];
                 };
             };
         };
     };
     update_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["GoalView"];
+                };
+            };
+        };
+    };
+    delete_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    priorities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrioritiesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["GoalView"][];
+                };
+            };
+        };
+    };
+    get_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ExpenseResponse"];
+                };
+            };
+        };
+    };
+    update_3: {
         parameters: {
             query?: never;
             header?: {
@@ -863,7 +1521,7 @@ export interface operations {
             };
         };
     };
-    delete_1: {
+    delete_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -883,7 +1541,7 @@ export interface operations {
             };
         };
     };
-    update_3: {
+    update_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -909,7 +1567,7 @@ export interface operations {
             };
         };
     };
-    delete_2: {
+    delete_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -929,7 +1587,7 @@ export interface operations {
             };
         };
     };
-    get_2: {
+    get_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -951,7 +1609,7 @@ export interface operations {
             };
         };
     };
-    update_4: {
+    update_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -977,7 +1635,7 @@ export interface operations {
             };
         };
     };
-    delete_3: {
+    delete_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -1093,6 +1751,54 @@ export interface operations {
             };
         };
     };
+    dismiss: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SuggestionView"];
+                };
+            };
+        };
+    };
+    accept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AcceptRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SuggestionView"];
+                };
+            };
+        };
+    };
     onboard: {
         parameters: {
             query?: never;
@@ -1135,6 +1841,70 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PeriodResponse"];
+                };
+            };
+        };
+    };
+    read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readAll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    label: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AlertView"];
                 };
             };
         };
@@ -1209,7 +1979,109 @@ export interface operations {
             };
         };
     };
+    list_1: {
+        parameters: {
+            query?: {
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["GoalView"][];
+                };
+            };
+        };
+    };
     create_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["GoalView"];
+                };
+            };
+        };
+    };
+    withdraw: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WithdrawalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MovementResponse"];
+                };
+            };
+        };
+    };
+    contribute: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContributionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MovementResponse"];
+                };
+            };
+        };
+    };
+    create_2: {
         parameters: {
             query?: never;
             header?: {
@@ -1235,7 +2107,7 @@ export interface operations {
             };
         };
     };
-    list_1: {
+    list_2: {
         parameters: {
             query?: {
                 includeArchived?: boolean;
@@ -1257,7 +2129,7 @@ export interface operations {
             };
         };
     };
-    create_2: {
+    create_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -1397,7 +2269,7 @@ export interface operations {
             };
         };
     };
-    list_2: {
+    list_3: {
         parameters: {
             query?: {
                 includeArchived?: boolean;
@@ -1419,7 +2291,7 @@ export interface operations {
             };
         };
     };
-    create_3: {
+    create_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -1439,6 +2311,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["AccountResponse"];
+                };
+            };
+        };
+    };
+    pending: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SuggestionView"][];
                 };
             };
         };
@@ -1483,7 +2375,7 @@ export interface operations {
             };
         };
     };
-    get_3: {
+    get_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -1525,6 +2417,120 @@ export interface operations {
             };
         };
     };
+    list_4: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["NotificationPage"];
+                };
+            };
+        };
+    };
+    weekly: {
+        parameters: {
+            query?: {
+                weekStart?: string;
+                accountId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["WeeklyResponse"];
+                };
+            };
+        };
+    };
+    monthly: {
+        parameters: {
+            query?: {
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MonthlyResponse"];
+                };
+            };
+        };
+    };
+    heatmap: {
+        parameters: {
+            query: {
+                month?: string;
+                accountId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Heatmap"];
+                };
+            };
+        };
+    };
+    daily: {
+        parameters: {
+            query: {
+                date?: string;
+                accountId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["DailyInsight"];
+                };
+            };
+        };
+    };
     categoryBreakdown: {
         parameters: {
             query?: {
@@ -1544,6 +2550,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["CategoryBreakdown"];
+                };
+            };
+        };
+    };
+    anomalies: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                accountId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AlertView"][];
                 };
             };
         };
@@ -1595,7 +2625,7 @@ export interface operations {
             };
         };
     };
-    list_3: {
+    list_5: {
         parameters: {
             query?: {
                 from?: string;

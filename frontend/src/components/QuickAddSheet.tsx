@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { expensesApi, newIdempotencyKey, queryKeys } from '../api/endpoints';
 import type { Account, AccountOverview, ExpenseRequest } from '../api/types';
-import { useAccounts, useCategories, useRefreshMoney } from '../hooks/useMoneyData';
+import { useAccounts, useCategories, useGoals, useRefreshMoney } from '../hooks/useMoneyData';
 import { useProfile } from '../hooks/useProfile';
 import { todayIn } from '../lib/dates';
 import { emptyDraft, toRequest, type ExpenseDraft } from '../lib/expenseDraft';
-import { big } from '../lib/money';
+import { impactDays, topGoal } from '../lib/goals';
+import { big, parseAmountInput } from '../lib/money';
 import { ExpenseForm } from './ExpenseForm';
 import { Sheet } from './Sheet';
 
@@ -45,6 +46,7 @@ export function QuickAddSheet({ open, preselectAccountId, onOpenChange }: Props)
   const { data: profile } = useProfile();
   const { data: accounts = [] } = useAccounts();
   const { data: categories = [] } = useCategories();
+  const { data: goals = [] } = useGoals();
   const today = todayIn(profile?.timeZone);
   const [draft, setDraft] = useState<ExpenseDraft>(() => emptyDraft('', today));
   const [key, setKey] = useState(newIdempotencyKey);
@@ -100,6 +102,9 @@ export function QuickAddSheet({ open, preselectAccountId, onOpenChange }: Props)
     },
   });
 
+  const goal = topGoal(goals);
+  const impact = impactDays(parseAmountInput(draft.amount), goal);
+
   const submit = () => {
     if (!profile?.timeZone) return;
     const body = toRequest(draft, profile.timeZone, todayIn(profile.timeZone));
@@ -113,19 +118,26 @@ export function QuickAddSheet({ open, preselectAccountId, onOpenChange }: Props)
       {accounts.length === 0 ? (
         <p className="text-sm text-muted">Create an account first, then add expenses to it.</p>
       ) : (
-        <ExpenseForm
-          draft={draft}
-          onChange={(d) => {
-            if (save.isError) save.reset();
-            setDraft(d);
-          }}
-          accounts={accounts}
-          categories={categories}
-          submitLabel="Save expense"
-          error={save.error}
-          onSubmit={submit}
-          autoFocus
-        />
+        <>
+          <ExpenseForm
+            draft={draft}
+            onChange={(d) => {
+              if (save.isError) save.reset();
+              setDraft(d);
+            }}
+            accounts={accounts}
+            categories={categories}
+            submitLabel="Save expense"
+            error={save.error}
+            onSubmit={submit}
+            autoFocus
+          />
+          {impact !== null && goal && (
+            <p className="mt-3 text-center text-sm text-muted" role="status">
+              This purchase delays <strong>{goal.name}</strong> by ~{impact} {impact === 1 ? 'day' : 'days'}.
+            </p>
+          )}
+        </>
       )}
     </Sheet>
   );

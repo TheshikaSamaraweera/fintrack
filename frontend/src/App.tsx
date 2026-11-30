@@ -10,7 +10,13 @@ import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { OnboardingPage } from './pages/OnboardingPage';
-import { PlaceholderPage } from './pages/PlaceholderPage';
+import { GoalDetailPage } from './pages/GoalDetailPage';
+import { GoalFormPage } from './pages/GoalFormPage';
+import { GoalsPage } from './pages/GoalsPage';
+import { InsightsPage } from './pages/InsightsPage';
+import { MonthlySummaryPage } from './pages/MonthlySummaryPage';
+import { NotificationsPage } from './pages/NotificationsPage';
+import { WeeklySummaryPage } from './pages/WeeklySummaryPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 export function App() {
@@ -28,14 +34,14 @@ export function App() {
             <Route path="accounts/:id" element={<AccountDetailPage />} />
             <Route path="accounts/:id/edit" element={<AccountFormPage />} />
             <Route path="expenses/:id" element={<ExpenseEditPage />} />
-            <Route
-              path="goals"
-              element={<PlaceholderPage title="Goals" body="Save toward a bike, a laptop or an emergency fund. Coming in Phase 2." />}
-            />
-            <Route
-              path="insights"
-              element={<PlaceholderPage title="Insights" body="Weekly and monthly summaries, heatmaps and overspend alerts. Coming in Phase 2." />}
-            />
+            <Route path="goals" element={<GoalsPage />} />
+            <Route path="goals/new" element={<GoalFormPage />} />
+            <Route path="goals/:id" element={<GoalDetailPage />} />
+            <Route path="goals/:id/edit" element={<GoalFormPage />} />
+            <Route path="insights" element={<InsightsPage />} />
+            <Route path="insights/weekly" element={<WeeklySummaryPage />} />
+            <Route path="insights/monthly" element={<MonthlySummaryPage />} />
+            <Route path="notifications" element={<NotificationsPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="settings/categories" element={<CategoriesPage />} />
           </Route>

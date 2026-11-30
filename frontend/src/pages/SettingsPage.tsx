@@ -7,6 +7,7 @@ import { useAuth } from '../auth/useAuth';
 import { useProfile } from '../hooks/useProfile';
 import { Icon } from '../components/Icon';
 import { ProfileForm } from '../components/ProfileForm';
+import { SENSITIVITIES } from '../lib/labels';
 
 export function SettingsPage() {
   const { data: profile } = useProfile();
@@ -57,6 +58,45 @@ export function SettingsPage() {
           </p>
         )}
       </section>
+
+      {profile?.onboarded && (
+        <section className="card" aria-labelledby="alerts-title">
+          <h2 id="alerts-title" className="font-semibold">
+            Spending alerts
+          </h2>
+          <p className="mt-1 text-sm text-muted">How unusual a day must be before we point it out.</p>
+          <div role="radiogroup" aria-label="Alert sensitivity" className="mt-3 grid grid-cols-3 gap-2">
+            {SENSITIVITIES.map((s) => {
+              const selected = (profile.anomalySensitivity ?? 'NORMAL') === s.value;
+              return (
+                <button
+                  key={s.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={update.isPending}
+                  onClick={() =>
+                    update.mutate({
+                      displayName: profile.displayName ?? '',
+                      currency: profile.currency ?? 'LKR',
+                      timeZone: profile.timeZone ?? 'UTC',
+                      weekStart: profile.weekStart,
+                      locale: profile.locale,
+                      anomalySensitivity: s.value,
+                    })
+                  }
+                  className={`min-h-14 rounded-xl border px-2 text-sm ${
+                    selected ? 'border-brand bg-brand/10 font-semibold text-brand' : 'border-line'
+                  }`}
+                >
+                  {s.label}
+                  <span className="block text-xs font-normal text-muted">{s.hint}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <Link to="/settings/categories" className="card flex min-h-14 items-center gap-3">
         <Icon name="tag" className="size-5 text-muted" />

@@ -1,4 +1,4 @@
-import { Bar, BarChart, Cell, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import { Bar, BarChart, Cell, Legend, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { CategoryTotal } from '../api/types';
 import { big } from '../lib/money';
 import { useMoneyFormat } from '../hooks/useMoneyFormat';
@@ -16,6 +16,7 @@ export interface DayBar {
 export function WeekBars({ days }: { days: DayBar[] }) {
   const fmt = useMoneyFormat();
   const limit = days.map((d) => d.limit).find((l) => l != null) ?? null;
+  const limitValue = limit ? Number(big(limit).toFixed(2)) : 0; // chart geometry only
   const data = days.map((d) => ({
     label: d.label,
     spent: Number(big(d.spent).toFixed(2)), // chart geometry only
@@ -28,6 +29,8 @@ export function WeekBars({ days }: { days: DayBar[] }) {
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 4 }}>
             <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: 'var(--color-muted)' }} />
+            {/* keep the limit line in view even on days with little or no spending */}
+            <YAxis hide domain={[0, (max: number) => Math.max(max, limitValue * 1.1)]} />
             <Tooltip
               cursor={{ fill: 'var(--color-line)', opacity: 0.4 }}
               formatter={(_v, _n, item) => fmt((item.payload as { raw: string }).raw)}
@@ -88,5 +91,94 @@ export function CategoryDonut({ total, categories }: { total: string; categories
         ))}
       </ul>
     </div>
+  );
+}
+
+const tooltipStyle = {
+  background: 'var(--color-surface)',
+  border: '1px solid var(--color-line)',
+  borderRadius: 12,
+};
+
+/** Allocation vs actual per account (grouped bars), with the numbers listed for screen readers. */
+export function AllocationBars({ accounts }: { accounts: { name: string; allocated: string; spent: string }[] }) {
+  const fmt = useMoneyFormat();
+  if (accounts.length === 0) return <p className="text-sm text-muted">No accounts this month.</p>;
+  const data = accounts.map((a) => ({
+    name: a.name,
+    Allocated: Number(big(a.allocated).toFixed(2)), // chart geometry only
+    Spent: Number(big(a.spent).toFixed(2)),
+    raw: a,
+  }));
+  return (
+    <figure>
+      <div className="h-48" aria-hidden>
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 4 }}>
+            <XAxis
+              dataKey="name"
+              tickLine={false}
+              axisLine={false}
+              tick={{ fontSize: 12, fill: 'var(--color-muted)' }}
+            />
+            <Tooltip
+              cursor={{ fill: 'var(--color-line)', opacity: 0.4 }}
+              contentStyle={tooltipStyle}
+              formatter={(_v, name, item) => {
+                const raw = (item.payload as { raw: { allocated: string; spent: string } }).raw;
+                return fmt(name === 'Allocated' ? raw.allocated : raw.spent);
+              }}
+            />
+            <Legend wrapperStyle={{ fontSize: 12 }} />
+            <Bar dataKey="Allocated" fill="var(--color-muted)" radius={[6, 6, 0, 0]} />
+            <Bar dataKey="Spent" fill="var(--color-brand)" radius={[6, 6, 0, 0]} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <figcaption className="sr-only">
+        {accounts.map((a) => `${a.name}: allocated ${fmt(a.allocated)}, spent ${fmt(a.spent)}`).join('; ')}
+      </figcaption>
+    </figure>
+  );
+}
+
+/** Month-over-month spending (line). */
+export function TrendLine({ points, locale }: { points: { month: string; spent: string }[]; locale?: string }) {
+  const fmt = useMoneyFormat();
+  const label = (m: string) =>
+    new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(new Date(`${m}-01T00:00:00Z`));
+  const data = points.map((p) => ({
+    label: label(p.month),
+    spent: Number(big(p.spent).toFixed(2)),
+    raw: p.spent,
+  }));
+  return (
+    <figure>
+      <div className="h-40" aria-hidden>
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 12 }}>
+            <XAxis
+              dataKey="label"
+              tickLine={false}
+              axisLine={false}
+              tick={{ fontSize: 12, fill: 'var(--color-muted)' }}
+            />
+            <Tooltip
+              contentStyle={tooltipStyle}
+              formatter={(_v, _n, item) => fmt((item.payload as { raw: string }).raw)}
+            />
+            <Line
+              type="monotone"
+              dataKey="spent"
+              stroke="var(--color-brand)"
+              strokeWidth={2.5}
+              dot={{ r: 3 }}
+              isAnimationActive={false}
+            />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+      <figcaption className="sr-only">{points.map((p) => `${label(p.month)}: ${fmt(p.spent)}`).join('; ')}</figcaption>
+    </figure>
   );
 }

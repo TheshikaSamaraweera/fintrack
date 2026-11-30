@@ -15,6 +15,13 @@ export const LEFTOVER_POLICIES: { value: LeftoverPolicy; label: string }[] = [
   { value: 'CARRY_FORWARD', label: 'Keep it in this account' },
   { value: 'SWEEP_TO_POOL', label: 'Move it back to the main pool' },
   { value: 'SWEEP_TO_ACCOUNT', label: 'Move it to another account' },
+  { value: 'SWEEP_TO_GOAL', label: 'Move it to a goal' },
 ];
+
+export const SENSITIVITIES = [
+  { value: 'LOW', label: 'Low', hint: 'Only big spikes' },
+  { value: 'NORMAL', label: 'Normal', hint: 'Recommended' },
+  { value: 'HIGH', label: 'High', hint: 'Flag smaller spikes too' },
+] as const;
 
 export const ACCOUNT_COLORS = ['#0f766e', '#2563eb', '#7c3aed', '#db2777', '#d97706', '#65a30d', '#0891b2', '#475569'];

@@ -6,7 +6,7 @@ import type { Account, AccountRequest, AccountType, LeftoverPolicy } from '../ap
 import { ErrorText } from '../components/ErrorText';
 import { Icon } from '../components/Icon';
 import { PICKABLE_ICONS } from '../lib/icons';
-import { useAccounts, useRefreshMoney } from '../hooks/useMoneyData';
+import { useAccounts, useGoals, useRefreshMoney } from '../hooks/useMoneyData';
 import { fieldErrors } from '../lib/errors';
 import { ACCOUNT_COLORS, ACCOUNT_TYPES, LEFTOVER_POLICIES } from '../lib/labels';
 import { big, parseAmountInput } from '../lib/money';
@@ -25,6 +25,7 @@ function AccountForm({ account }: { account?: Account }) {
   const qc = useQueryClient();
   const refresh = useRefreshMoney();
   const { data: accounts = [] } = useAccounts();
+  const { data: goals = [] } = useGoals();
   const [name, setName] = useState(account?.name ?? '');
   const [type, setType] = useState<AccountType>(account?.type ?? 'SPENDING');
   const [color, setColor] = useState(account?.color ?? ACCOUNT_COLORS[accounts.length % ACCOUNT_COLORS.length] ?? '#0f766e');
@@ -37,6 +38,7 @@ function AccountForm({ account }: { account?: Account }) {
   const limitAllowed = type === 'SPENDING' || type === 'FAMILY';
   const parsedLimit = limit.trim() ? parseAmountInput(limit) : null;
   const limitInvalid = limit.trim() !== '' && parsedLimit === null;
+  const needsTarget = policy === 'SWEEP_TO_ACCOUNT' || policy === 'SWEEP_TO_GOAL';
 
   const save = useMutation({
     mutationFn: async () => {
@@ -46,7 +48,7 @@ function AccountForm({ account }: { account?: Account }) {
         color,
         icon,
         leftoverPolicy: policy,
-        leftoverTargetId: policy === 'SWEEP_TO_ACCOUNT' ? target || null : null,
+        leftoverTargetId: policy === 'SWEEP_TO_ACCOUNT' || policy === 'SWEEP_TO_GOAL' ? target || null : null,
       };
       const saved = account ? await accountsApi.update(account.id, body) : await accountsApi.create(body);
       const wanted = limitAllowed ? parsedLimit : null;
@@ -73,7 +75,7 @@ function AccountForm({ account }: { account?: Account }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTouched(true);
-    if (!name.trim() || limitInvalid || (policy === 'SWEEP_TO_ACCOUNT' && !target)) return;
+    if (!name.trim() || limitInvalid || (needsTarget && !target)) return;
     save.mutate();
   };
   const server = fieldErrors(save.error);
@@ -186,7 +188,10 @@ function AccountForm({ account }: { account?: Account }) {
           <div className="flex flex-col gap-2">
             {LEFTOVER_POLICIES.map((p) => (
               <label key={p.value} className="flex min-h-11 items-center gap-3">
-                <input type="radio" name="policy" checked={policy === p.value} onChange={() => setPolicy(p.value)} className="size-5 accent-[var(--color-brand)]" />
+                <input type="radio" name="policy" checked={policy === p.value} onChange={() => {
+                    setPolicy(p.value);
+                    setTarget('');
+                  }} className="size-5 accent-[var(--color-brand)]" />
                 {p.label}
               </label>
             ))}
@@ -208,6 +213,24 @@ function AccountForm({ account }: { account?: Account }) {
               </select>
               {((touched && !target) || server.leftoverTargetId) && (
                 <p className="field-error">{server.leftoverTargetId ?? 'Choose an account'}</p>
+              )}
+            </>
+          )}
+          {policy === 'SWEEP_TO_GOAL' && (
+            <>
+              <label htmlFor="acc-goal" className="sr-only">
+                Goal to move leftovers to
+              </label>
+              <select id="acc-goal" value={target} onChange={(e) => setTarget(e.target.value)} className="field-input mt-2">
+                <option value="">{goals.length ? 'Choose a goal…' : 'Create a goal first'}</option>
+                {goals.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+              {((touched && !target) || server.leftoverTargetId) && (
+                <p className="field-error">{server.leftoverTargetId ?? 'Choose a goal'}</p>
               )}
             </>
           )}

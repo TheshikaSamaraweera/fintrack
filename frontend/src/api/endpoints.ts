@@ -2,6 +2,16 @@ import { request } from './client';
 import type {
   Account,
   AccountOverview,
+  AnomalyAlert,
+  AnomalyLabel,
+  Goal,
+  GoalDetail,
+  GoalRequest,
+  Heatmap,
+  MonthlyResponse,
+  NotificationPage,
+  SweepSuggestion,
+  WeeklyResponse,
   AccountRequest,
   AuthResponse,
   Amount,
@@ -93,13 +103,52 @@ export const moneyApi = {
     request<IncomeSource>('/income-sources', { method: 'POST', body }),
   recordIncome: (body: { incomeSourceId: string; amount: Amount; date?: string }, key?: string) =>
     request<Movement>('/incomes', { method: 'POST', body, headers: idem(key) }),
-  allocate: (body: { toType: 'ACCOUNT'; toId: string; amount: Amount }, key?: string) =>
+  allocate: (body: { toType: 'ACCOUNT' | 'GOAL'; toId: string; amount: Amount }, key?: string) =>
     request<Movement>('/allocations', { method: 'POST', body, headers: idem(key) }),
   transfer: (body: { from: string; to: string; amount: Amount; note?: string }, key?: string) =>
     request<Movement>('/transfers', { method: 'POST', body, headers: idem(key) }),
   currentPeriod: () => request<Period>('/periods/current'),
   categoryBreakdown: (month?: string, accountId?: string) =>
     request<CategoryBreakdown>(`/insights/category-breakdown${query({ month, accountId })}`),
+};
+
+export const goalsApi = {
+  list: (includeArchived = false) => request<Goal[]>(`/goals${query({ includeArchived })}`),
+  get: (id: string) => request<GoalDetail>(`/goals/${id}`),
+  create: (body: GoalRequest) => request<Goal>('/goals', { method: 'POST', body }),
+  update: (id: string, body: GoalRequest) => request<Goal>(`/goals/${id}`, { method: 'PUT', body }),
+  remove: (id: string) => request<undefined>(`/goals/${id}`, { method: 'DELETE' }),
+  reorder: (goalIds: string[]) => request<Goal[]>('/goals/priorities', { method: 'PUT', body: { goalIds } }),
+  /** from: "pool" or an account id */
+  contribute: (id: string, body: { from: string; amount: Amount }, key?: string) =>
+    request<Movement>(`/goals/${id}/contributions`, { method: 'POST', body, headers: idem(key) }),
+  /** to: "pool" or an account id */
+  withdraw: (id: string, body: { to: string; amount: Amount }, key?: string) =>
+    request<Movement>(`/goals/${id}/withdrawals`, { method: 'POST', body, headers: idem(key) }),
+};
+
+export const sweepsApi = {
+  list: () => request<SweepSuggestion[]>('/sweep-suggestions'),
+  accept: (id: string, goalId?: string) =>
+    request<SweepSuggestion>(`/sweep-suggestions/${id}/accept`, { method: 'POST', body: { goalId: goalId ?? null } }),
+  dismiss: (id: string) => request<SweepSuggestion>(`/sweep-suggestions/${id}/dismiss`, { method: 'POST' }),
+};
+
+export const insightsApi = {
+  weekly: (weekStart?: string, accountId?: string) =>
+    request<WeeklyResponse>(`/insights/weekly${query({ weekStart, accountId })}`),
+  monthly: (month?: string) => request<MonthlyResponse>(`/insights/monthly${query({ month })}`),
+  heatmap: (accountId: string, month?: string) => request<Heatmap>(`/insights/heatmap${query({ month, accountId })}`),
+  anomalies: (params: { from?: string; to?: string; accountId?: string } = {}) =>
+    request<AnomalyAlert[]>(`/insights/anomalies${query(params)}`),
+  label: (id: string, label: AnomalyLabel | null) =>
+    request<AnomalyAlert>(`/insights/anomalies/${id}/label`, { method: 'POST', body: { label } }),
+};
+
+export const notificationsApi = {
+  list: (cursor?: string | null, limit = 30) => request<NotificationPage>(`/notifications${query({ cursor, limit })}`),
+  read: (id: string) => request<undefined>(`/notifications/${id}/read`, { method: 'POST' }),
+  readAll: () => request<undefined>('/notifications/read-all', { method: 'POST' }),
 };
 
 export const queryKeys = {
@@ -116,4 +165,12 @@ export const queryKeys = {
   incomeSources: ['income-sources'] as const,
   period: ['period'] as const,
   breakdown: (month?: string, accountId?: string) => ['breakdown', month, accountId] as const,
+  goals: ['goals'] as const,
+  goal: (id: string) => ['goals', id] as const,
+  sweeps: ['sweeps'] as const,
+  anomalies: (params: object = {}) => ['insights', 'anomalies', params] as const,
+  weekly: (weekStart?: string, accountId?: string) => ['insights', 'weekly', weekStart, accountId] as const,
+  monthly: (month?: string) => ['insights', 'monthly', month] as const,
+  heatmap: (accountId: string, month?: string) => ['insights', 'heatmap', accountId, month] as const,
+  notifications: ['notifications'] as const,
 };

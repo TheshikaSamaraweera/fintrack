@@ -1,11 +1,16 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { insightsApi, queryKeys } from '../api/endpoints';
 import { AccountCard } from '../components/AccountCard';
 import { Icon } from '../components/Icon';
 import { IncomeSheet } from '../components/IncomeSheet';
 import { Money } from '../components/Money';
 import { MoveMoneySheet } from '../components/MoveMoneySheet';
-import { useAccounts, usePool } from '../hooks/useMoneyData';
+import { NotificationBell } from '../components/NotificationBell';
+import { ProgressBar } from '../components/ProgressBar';
+import { SweepSuggestionCard } from '../components/SweepSuggestionCard';
+import { useAccounts, useGoals, usePool, useSweepSuggestions } from '../hooks/useMoneyData';
 import { useProfile } from '../hooks/useProfile';
 import { big } from '../lib/money';
 
@@ -25,6 +30,10 @@ export function HomePage() {
   const { data: profile } = useProfile();
   const pool = usePool();
   const accounts = useAccounts();
+  const goals = useGoals();
+  const sweeps = useSweepSuggestions();
+  const anomalies = useQuery({ queryKey: queryKeys.anomalies(), queryFn: () => insightsApi.anomalies() });
+  const latestAnomaly = anomalies.data?.find((a) => a.label === null);
   const [sheet, setSheet] = useState<'income' | 'move' | null>(null);
   const hasPool = pool.data && big(pool.data.balance).gt(0);
 
@@ -35,9 +44,12 @@ export function HomePage() {
           <p className="text-sm text-muted">{greeting(profile?.timeZone)}</p>
           <h1 className="text-2xl font-bold">{profile?.displayName}</h1>
         </div>
-        <Link to="/settings" aria-label="Settings" className="btn-icon border border-line bg-surface">
-          <Icon name="user" className="size-5" />
-        </Link>
+        <div className="flex gap-2">
+          <NotificationBell />
+          <Link to="/settings" aria-label="Settings" className="btn-icon border border-line bg-surface">
+            <Icon name="user" className="size-5" />
+          </Link>
+        </div>
       </header>
 
       <section className="card" aria-labelledby="pool-title">
@@ -82,6 +94,22 @@ export function HomePage() {
         </div>
       </section>
 
+      {sweeps.data && sweeps.data.length > 0 && (
+        <section aria-label="Saved money" className="flex flex-col gap-3">
+          {sweeps.data.slice(0, 2).map((s) => (
+            <SweepSuggestionCard key={s.id} suggestion={s} goals={goals.data ?? []} />
+          ))}
+        </section>
+      )}
+
+      {latestAnomaly && (
+        <Link to="/insights" className="card flex gap-3 text-sm" aria-label="Latest spending alert">
+          <Icon name="alert" className="size-5 shrink-0 text-exceeded" />
+          <span className="flex-1">{latestAnomaly.message}</span>
+          <Icon name="chevron" className="size-5 shrink-0 text-muted" />
+        </Link>
+      )}
+
       <section aria-labelledby="accounts-title" className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 id="accounts-title" className="font-semibold">
@@ -103,6 +131,32 @@ export function HomePage() {
         )}
         {accounts.data?.map((a) => <AccountCard key={a.id} account={a} />)}
       </section>
+
+      {goals.data && goals.data.length > 0 && (
+        <section aria-labelledby="goals-strip" className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <h2 id="goals-strip" className="font-semibold">
+              Goals
+            </h2>
+            <Link to="/goals" className="text-sm font-medium text-brand">
+              All goals
+            </Link>
+          </div>
+          <ul className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-1">
+            {goals.data.map((g) => (
+              <li key={g.id} className="w-40 shrink-0 snap-start">
+                <Link to={`/goals/${g.id}`} className="card flex flex-col gap-2 p-3">
+                  <span className="truncate text-sm font-semibold">{g.name}</span>
+                  <ProgressBar percent={g.projection.progressPercent} />
+                  <span className="text-xs text-muted">
+                    <Money amount={g.projection.remaining} /> to go
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <IncomeSheet open={sheet === 'income'} onClose={() => setSheet(null)} />
       <MoveMoneySheet open={sheet === 'move'} onClose={() => setSheet(null)} />

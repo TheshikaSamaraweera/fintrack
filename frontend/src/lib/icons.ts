@@ -36,6 +36,8 @@ export const ICON_PATHS = {
   piggy: 'M4 12a7 6 0 0 1 12.5-3.5L20 7v4l-1.5 1a7 6 0 0 1-3.5 4.5V20h-3v-2.5H9V20H6v-3.5A6 6 0 0 1 4 12Zm11-1h.01',
   lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
   tag: 'M3 12V3h9l9 9-9 9zM7.5 7.5h.01',
+  bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zm4 4a2 2 0 0 0 4 0',
+  trophy: 'M8 4h8v5a4 4 0 0 1-8 0zM8 6H4a3 3 0 0 0 4 4m8-4h4a3 3 0 0 1-4 4m-4 3v4m-4 4h8m-6-4h4',
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

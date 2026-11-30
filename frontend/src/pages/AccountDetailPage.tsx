@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
-import { accountsApi, categoriesApi, moneyApi, queryKeys } from '../api/endpoints';
+import { accountsApi, categoriesApi, insightsApi, moneyApi, queryKeys } from '../api/endpoints';
 import type { AccountOverview, DayResult, Expense } from '../api/types';
 import { CategoryDonut, WeekBars, type DayBar } from '../components/Charts';
+import { Heatmap } from '../components/Heatmap';
 import { Icon } from '../components/Icon';
 import { LimitRing } from '../components/LimitRing';
 import { Money } from '../components/Money';
@@ -48,6 +49,17 @@ export function AccountDetailPage() {
     enabled: tab === 'month',
   });
 
+  const weekly = useQuery({
+    queryKey: queryKeys.weekly(weekStart, id),
+    queryFn: () => insightsApi.weekly(weekStart, id),
+    enabled: tab === 'week',
+  });
+  const heat = useQuery({
+    queryKey: queryKeys.heatmap(id, today.slice(0, 7)),
+    queryFn: () => insightsApi.heatmap(id, today.slice(0, 7)),
+    enabled: tab === 'month' && !!overview.data?.today.limit,
+  });
+
   const results = useMemo(() => new Map((dayResults.data ?? []).map((r) => [r.date, r])), [dayResults.data]);
   const categoryById = useMemo(() => new Map((categories.data ?? []).map((c) => [c.id, c])), [categories.data]);
   const items = expenses.data?.pages.flatMap((p) => p.items) ?? [];
@@ -82,6 +94,13 @@ export function AccountDetailPage() {
         </div>
       )}
 
+      {overview.data?.learning && !overview.data.learning.ready && (
+        <p className="text-sm text-muted" role="status">
+          Learning your pattern ({overview.data.learning.days}/{overview.data.learning.required} days) — spending alerts
+          start after that.
+        </p>
+      )}
+
       {a && !a.archived && (
         <div className="grid grid-cols-2 gap-2">
           <button type="button" className="btn-secondary" onClick={() => setMoving(true)}>
@@ -111,14 +130,34 @@ export function AccountDetailPage() {
       <section className="card" aria-label={`${tab} summary`}>
         {tab === 'today' && overview.data && <LimitRing today={overview.data.today} />}
         {tab === 'week' && overview.data && (
-          <WeekBars days={weekBars(weekStart, today, results, overview.data, profile?.locale)} />
+          <>
+            <WeekBars
+              days={
+                weekly.data?.summary.accounts[0]?.days.map((d) => ({
+                  date: d.date,
+                  label: formatDay(d.date, profile?.locale, { weekday: 'narrow', day: undefined, month: undefined }),
+                  spent: d.spent,
+                  limit: d.limit,
+                })) ?? weekBars(weekStart, today, results, overview.data, profile?.locale)
+              }
+            />
+            {weekly.data && (
+              <Link to={`/insights/weekly?weekStart=${weekStart}&accountId=${id}`} className="mt-2 block text-sm font-medium text-brand">
+                Week summary →
+              </Link>
+            )}
+          </>
         )}
-        {tab === 'month' &&
-          (breakdown.data ? (
-            <CategoryDonut total={breakdown.data.total} categories={breakdown.data.categories} />
-          ) : (
-            <div className="h-44 animate-pulse rounded-xl bg-line" aria-label="Loading" />
-          ))}
+        {tab === 'month' && (
+          <div className="flex flex-col gap-4">
+            {heat.data && <Heatmap days={heat.data.days} weekStart={profile?.weekStart} locale={profile?.locale} />}
+            {breakdown.data ? (
+              <CategoryDonut total={breakdown.data.total} categories={breakdown.data.categories} />
+            ) : (
+              <div className="h-44 animate-pulse rounded-xl bg-line" aria-label="Loading" />
+            )}
+          </div>
+        )}
       </section>
 
       <ExpenseList
