@@ -36,7 +36,7 @@ public abstract class IntegrationTest {
     }
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class Config {
+    public static class Config {
 
         @Bean
         @ServiceConnection

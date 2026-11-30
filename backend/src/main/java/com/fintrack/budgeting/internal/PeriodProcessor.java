@@ -2,6 +2,7 @@ package com.fintrack.budgeting.internal;
 
 import com.fintrack.budgeting.PeriodCloseStep;
 import com.fintrack.budgeting.PeriodView;
+import com.fintrack.profile.ProfileApi;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -9,9 +10,11 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
+import java.time.temporal.TemporalAdjusters;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -20,6 +23,7 @@ import java.util.UUID;
  * <ol>
  *   <li>No period yet → open the current month (first activity, SPEC §4.4).</li>
  *   <li>Close each ended day (DAY_CLOSE units), oldest first, up to yesterday.</li>
+ *   <li>Close each week whose last day has closed (WEEK_CLOSE units).</li>
  *   <li>If the open period's month has ended → month close, open the next month, repeat.</li>
  * </ol>
  */
@@ -27,20 +31,26 @@ import java.util.UUID;
 public class PeriodProcessor {
 
     static final String DAY_CLOSE = "DAY_CLOSE";
+    static final String WEEK_CLOSE = "WEEK_CLOSE";
 
     private final PeriodStore periods;
     private final JobRunLog jobRunLog;
     private final MonthCloser monthCloser;
     private final ObjectProvider<PeriodCloseStep> steps;
+    private final SalaryReminders salaryReminders;
+    private final ProfileApi profiles;
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
     PeriodProcessor(PeriodStore periods, JobRunLog jobRunLog, MonthCloser monthCloser,
-                    ObjectProvider<PeriodCloseStep> steps, JdbcTemplate jdbc, Clock clock) {
+                    ObjectProvider<PeriodCloseStep> steps, SalaryReminders salaryReminders, ProfileApi profiles,
+                    JdbcTemplate jdbc, Clock clock) {
         this.periods = periods;
         this.jobRunLog = jobRunLog;
         this.monthCloser = monthCloser;
         this.steps = steps;
+        this.salaryReminders = salaryReminders;
+        this.profiles = profiles;
         this.jdbc = jdbc;
         this.clock = clock;
     }
@@ -67,6 +77,7 @@ public class PeriodProcessor {
         while (true) {
             LocalDate through = min(today.minusDays(1), period.end());
             units += closeDays(userId, zone, through);
+            units += closeWeeks(userId, zone, through);
             if (!period.end().isBefore(today)) {
                 return units;
             }
@@ -76,10 +87,21 @@ public class PeriodProcessor {
         }
     }
 
+    /**
+     * Time-based reminders. Run from {@link com.fintrack.budgeting.JobRunner} (hourly tick and lazy catch-up)
+     * only, not before every write, so recording the salary doesn't first trigger "did you receive it?".
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int sendReminders(UUID userId, ZoneId zone, LocalDate today) {
+        return salaryReminders.run(userId, zone, today);
+    }
+
     /** Non-prod: close an OPEN period now, even if its month hasn't ended (SPEC §4.9 manual trigger). */
     @Transactional(propagation = Propagation.MANDATORY)
     public void closeEarly(UUID userId, ZoneId zone, LocalDate today, PeriodView period) {
-        closeDays(userId, zone, min(today.minusDays(1), period.end()));
+        LocalDate through = min(today.minusDays(1), period.end());
+        closeDays(userId, zone, through);
+        closeWeeks(userId, zone, through);
         monthCloser.close(userId, period);
     }
 
@@ -99,6 +121,36 @@ public class PeriodProcessor {
         for (PeriodCloseStep step : steps) {
             step.closeDay(userId, day);
         }
+    }
+
+    /** Closes every week whose last day is on or before {@code through}, oldest first (WEEK_CLOSE units). */
+    private int closeWeeks(UUID userId, ZoneId zone, LocalDate through) {
+        DayOfWeek weekStart = profiles.weekStartOf(userId).orElse(DayOfWeek.MONDAY);
+        int units = 0;
+        for (LocalDate start = nextWeekStart(userId, zone, weekStart); !start.plusDays(6).isAfter(through);
+             start = start.plusDays(7)) {
+            if (jobRunLog.tryClaim(WEEK_CLOSE, userId, start.toString())) {
+                for (PeriodCloseStep step : steps) {
+                    step.closeWeek(userId, start);
+                }
+                units++;
+            }
+        }
+        return units;
+    }
+
+    /**
+     * The week after the last closed one; the first week is the one containing the first period's opening day.
+     * If the user changed their week start, the next week may overlap the last closed one by a few days.
+     */
+    private LocalDate nextWeekStart(UUID userId, ZoneId zone, DayOfWeek weekStart) {
+        String max = jdbc.queryForObject("select max(run_key) from job_run where job = ? and user_id = ?",
+                String.class, WEEK_CLOSE, userId);
+        LocalDate from = max != null
+                ? LocalDate.parse(max).plusDays(7)
+                : periods.firstOpenedAt(userId).map(at -> LocalDate.ofInstant(at, zone))
+                .orElseGet(() -> LocalDate.ofInstant(clock.instant(), zone));
+        return from.with(TemporalAdjusters.previousOrSame(weekStart));
     }
 
     private LocalDate lastClosedDay(UUID userId, ZoneId zone) {

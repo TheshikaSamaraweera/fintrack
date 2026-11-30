@@ -5,6 +5,7 @@ import com.fintrack.accounts.AccountsApi;
 import com.fintrack.budgeting.PeriodApi;
 import com.fintrack.budgeting.PeriodView;
 import com.fintrack.identity.CurrentUser;
+import com.fintrack.insights.AnomalyRules;
 import com.fintrack.insights.DayResult;
 import com.fintrack.insights.DayStatus;
 import com.fintrack.insights.Runway;
@@ -61,10 +62,14 @@ class InsightsController {
     record RunwayWarning(LocalDate runOutDate, String message) {
     }
 
-    /** Account header values (SPEC §4.8). */
+    /** Anomaly learning gate (SPEC §4.11): "Learning your pattern ({days}/21 days)". */
+    record Learning(int days, int required, boolean ready) {
+    }
+
+    /** Account header values (SPEC §4.8). {@code learning} is null for accounts without daily limits. */
     record AccountOverview(UUID accountId, String yearMonth, Money openingAmount, Money spentThisPeriod, Money balance,
                            long daysLeft, Today today, Money netSavedThisPeriod, Money safeToSpendPerDay,
-                           RunwayWarning runway) {
+                           RunwayWarning runway, Learning learning) {
     }
 
     record CategoryBreakdown(String month, UUID accountId, Money total, List<CategoryTotal> categories) {
@@ -98,7 +103,16 @@ class InsightsController {
         return new AccountOverview(id, period.yearMonth().toString(), carried.plus(allocated),
                 expenses.totalSpent(userId, id, period.start(), period.end()), balance, daysLeft, todayValues,
                 results.netResult(userId, id, period.start(), today.minusDays(1)),
-                Runway.safeToSpendPerDay(balance, daysLeft), runway);
+                Runway.safeToSpendPerDay(balance, daysLeft), runway, learning(userId, account, today));
+    }
+
+    private Learning learning(UUID userId, AccountInfo account, LocalDate today) {
+        if (!account.type().supportsDailyLimit()) {
+            return null;
+        }
+        int days = expenses.daysWithLimitSpend(userId, account.id(), today);
+        return new Learning(Math.min(days, AnomalyRules.LEARNING_DAYS), AnomalyRules.LEARNING_DAYS,
+                AnomalyRules.learned(days));
     }
 
     /** Closed days only (today is live in the overview). Defaults to the current month. */

@@ -2,6 +2,7 @@ package com.fintrack.budgeting.internal;
 
 import com.fintrack.accounts.AccountInfo;
 import com.fintrack.accounts.AccountsApi;
+import com.fintrack.accounts.GoalDirectory;
 import com.fintrack.accounts.LeftoverPolicy;
 import com.fintrack.budgeting.MonthClosed;
 import com.fintrack.budgeting.PeriodView;
@@ -33,15 +34,17 @@ class MonthCloser {
     static final String MONTH_CLOSE = "MONTH_CLOSE";
 
     private final AccountsApi accounts;
+    private final GoalDirectory goals;
     private final LedgerService ledger;
     private final PeriodStore periods;
     private final JobRunLog jobRunLog;
     private final ApplicationEventPublisher events;
     private final Clock clock;
 
-    MonthCloser(AccountsApi accounts, LedgerService ledger, PeriodStore periods, JobRunLog jobRunLog,
-                ApplicationEventPublisher events, Clock clock) {
+    MonthCloser(AccountsApi accounts, GoalDirectory goals, LedgerService ledger, PeriodStore periods,
+                JobRunLog jobRunLog, ApplicationEventPublisher events, Clock clock) {
         this.accounts = accounts;
+        this.goals = goals;
         this.ledger = ledger;
         this.periods = periods;
         this.jobRunLog = jobRunLog;
@@ -85,6 +88,9 @@ class MonthCloser {
             case SWEEP_TO_ACCOUNT -> accounts.find(userId, account.leftoverTargetId())
                     .filter(t -> !t.archived())
                     .map(t -> LedgerAccountRef.account(t.id()));
+            case SWEEP_TO_GOAL -> Optional.ofNullable(account.leftoverTargetId())
+                    .filter(goalId -> goals.isOpen(userId, goalId))
+                    .map(LedgerAccountRef::goal);
             case CARRY_FORWARD -> Optional.empty();
         };
     }

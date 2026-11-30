@@ -120,4 +120,52 @@ class ExpenseStore {
                         Money.of(rs.getBigDecimal(4)), rs.getInt(5)),
                 userId, Date.valueOf(from), Date.valueOf(to), accountId, accountId);
     }
+
+    Map<LocalDate, Map<UUID, Money>> limitSpendByDayAndCategory(UUID userId, UUID accountId, LocalDate from,
+                                                                LocalDate to) {
+        Map<LocalDate, Map<UUID, Money>> result = new TreeMap<>();
+        jdbc.query("""
+                select business_date, category_id, sum(amount) from expense_detail
+                where user_id = ? and account_id = ? and reversed_at is null and not excluded_from_limit
+                  and business_date between ? and ?
+                group by business_date, category_id
+                """, rs -> {
+            result.computeIfAbsent(rs.getDate(1).toLocalDate(), d -> new java.util.HashMap<>())
+                    .put(rs.getObject(2, UUID.class), Money.of(rs.getBigDecimal(3)));
+        }, userId, accountId, Date.valueOf(from), Date.valueOf(to));
+        return result;
+    }
+
+    int daysWithLimitSpend(UUID userId, UUID accountId, LocalDate through) {
+        Integer n = jdbc.queryForObject("""
+                select count(distinct business_date) from expense_detail
+                where user_id = ? and account_id = ? and reversed_at is null and not excluded_from_limit
+                  and business_date <= ?
+                """, Integer.class, userId, accountId, Date.valueOf(through));
+        return n == null ? 0 : n;
+    }
+
+    Optional<LocalDate> firstLimitSpendDate(UUID userId, UUID accountId) {
+        Date first = jdbc.queryForObject("""
+                select min(business_date) from expense_detail
+                where user_id = ? and account_id = ? and reversed_at is null and not excluded_from_limit
+                """, Date.class, userId, accountId);
+        return Optional.ofNullable(first).map(Date::toLocalDate);
+    }
+
+    Map<UUID, com.fintrack.transactions.CategoryRef> categories(UUID userId) {
+        Map<UUID, com.fintrack.transactions.CategoryRef> result = new java.util.HashMap<>();
+        jdbc.query("select id, name, icon from category where user_id = ?", rs -> {
+            UUID id = rs.getObject(1, UUID.class);
+            result.put(id, new com.fintrack.transactions.CategoryRef(id, rs.getString(2), rs.getString(3)));
+        }, userId);
+        return result;
+    }
+
+    Money totalSpentAll(UUID userId, LocalDate from, LocalDate to) {
+        return Money.of(jdbc.queryForObject("""
+                select coalesce(sum(amount), 0) from expense_detail
+                where user_id = ? and reversed_at is null and business_date between ? and ?
+                """, java.math.BigDecimal.class, userId, Date.valueOf(from), Date.valueOf(to)));
+    }
 }

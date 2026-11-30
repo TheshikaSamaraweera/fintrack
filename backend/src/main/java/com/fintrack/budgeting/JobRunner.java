@@ -54,6 +54,7 @@ public class JobRunner {
         }
         BusinessDate today = BusinessDate.of(now, zone.get());
         int executed = processor.catchUp(userId, zone.get(), today.value());
+        executed += processor.sendReminders(userId, zone.get(), today.value());
         return new Result(userId, Outcome.RAN, today, executed);
     }
 }

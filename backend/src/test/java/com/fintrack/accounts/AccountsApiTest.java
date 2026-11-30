@@ -40,7 +40,10 @@ class AccountsApiTest extends IntegrationTest {
         var bad = expect(user.post("/api/v1/accounts", json("name", "personal", "type", "CRYPTO", "color", "teal",
                 "icon", "Wallet!", "leftoverPolicy", "SWEEP_TO_GOAL")), 400);
         assertThat((String) bad.read("$.code")).isEqualTo("VALIDATION_FAILED");
-        assertThat((java.util.Map<String, Object>) bad.read("$.errors")).containsKeys("type", "leftoverPolicy");
+        assertThat((java.util.Map<String, Object>) bad.read("$.errors")).containsKeys("type");
+        var goalSweep = expect(user.post("/api/v1/accounts", json("name", "Y", "type", "SPENDING",
+                "color", "#000000", "icon", "x", "leftoverPolicy", "SWEEP_TO_GOAL")), 400);
+        assertThat((String) goalSweep.read("$.errors.leftoverTargetId")).isEqualTo("Choose the goal to sweep into");
         var dup = expect(user.post("/api/v1/accounts", body("PERSONAL", "SPENDING")), 400);
         assertThat((String) dup.read("$.errors.name")).contains("already");
         var sweep = expect(user.post("/api/v1/accounts", json("name", "X", "type", "SPENDING", "color", "#000000",

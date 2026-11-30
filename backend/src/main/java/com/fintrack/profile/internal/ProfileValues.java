@@ -1,5 +1,6 @@
 package com.fintrack.profile.internal;
 
+import com.fintrack.profile.AnomalySensitivity;
 import com.fintrack.shared.ValidationFailedException;
 
 import java.time.DayOfWeek;
@@ -11,7 +12,9 @@ import java.util.Map;
 import java.util.Set;
 
 /** Validated, normalized profile fields. Construction fails with VALIDATION_FAILED on bad input. */
-record ProfileValues(String displayName, String currency, String timeZone, DayOfWeek weekStart, String locale) {
+/** @param anomalySensitivity null = keep the current value (NORMAL for a new profile) */
+record ProfileValues(String displayName, String currency, String timeZone, DayOfWeek weekStart, String locale,
+                     AnomalySensitivity anomalySensitivity) {
 
     private static final Set<String> ZONES = ZoneId.getAvailableZoneIds();
 
@@ -44,7 +47,8 @@ record ProfileValues(String displayName, String currency, String timeZone, DayOf
         if (!errors.isEmpty()) {
             throw new ValidationFailedException(errors);
         }
-        return new ProfileValues(name, currency, zone, weekStart, Locale.forLanguageTag(locale).toLanguageTag());
+        return new ProfileValues(name, currency, zone, weekStart, Locale.forLanguageTag(locale).toLanguageTag(),
+                r.anomalySensitivity());
     }
 
     private static boolean isIsoCurrency(String code) {

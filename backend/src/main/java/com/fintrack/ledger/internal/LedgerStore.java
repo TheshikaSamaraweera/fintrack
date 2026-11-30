@@ -146,4 +146,33 @@ public class LedgerStore {
         }, userId, ref.kind().name(), ref.refId(), Date.valueOf(from), Date.valueOf(to));
         return result;
     }
+
+    public record MovementRow(UUID journalId, JournalType type, LocalDate businessDate, Instant occurredAt,
+                              Money amount, LedgerAccountKind counterKind, UUID counterRefId, String description) {
+    }
+
+    /**
+     * Movements into/out of {@code ref}, newest first. Reversals and reversed journals are left out. The
+     * counterparty is the largest opposite leg (journals here have two legs).
+     */
+    public List<MovementRow> movements(UUID userId, LedgerAccountRef ref, int limit) {
+        return jdbc.query("""
+                        select j.id, j.type, j.business_date, j.occurred_at, p.amount, cla.kind, cla.ref_id, j.description
+                        from posting p
+                        join ledger_account la on la.id = p.ledger_account_id
+                        join journal j on j.id = p.journal_id
+                        join lateral (select p2.ledger_account_id from posting p2
+                                      where p2.journal_id = j.id and p2.id <> p.id
+                                      order by abs(p2.amount) desc limit 1) other on true
+                        join ledger_account cla on cla.id = other.ledger_account_id
+                        where la.user_id = ? and la.kind = ? and la.ref_id = ?
+                          and j.type <> 'REVERSAL'
+                          and not exists (select 1 from journal r where r.reversal_of = j.id)
+                        order by j.occurred_at desc, p.id desc
+                        limit ?
+                        """, (rs, i) -> new MovementRow(rs.getObject(1, UUID.class), JournalType.valueOf(rs.getString(2)),
+                        rs.getDate(3).toLocalDate(), rs.getTimestamp(4).toInstant(), Money.of(rs.getBigDecimal(5)),
+                        LedgerAccountKind.valueOf(rs.getString(6)), rs.getObject(7, UUID.class), rs.getString(8)),
+                userId, ref.kind().name(), ref.refId(), limit);
+    }
 }

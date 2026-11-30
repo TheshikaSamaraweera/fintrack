@@ -12,6 +12,7 @@ import com.fintrack.profile.ProfileApi;
 import com.fintrack.shared.ApiException;
 import com.fintrack.shared.Money;
 import com.fintrack.shared.Validation;
+import com.fintrack.transactions.CategoryRef;
 import com.fintrack.transactions.CategoryTotal;
 import com.fintrack.transactions.ExpenseQueries;
 import com.fintrack.transactions.ExpenseRecorded;
@@ -178,5 +179,36 @@ class ExpenseService implements ExpenseQueries {
     @Transactional(readOnly = true)
     public List<CategoryTotal> byCategory(UUID userId, UUID accountId, LocalDate from, LocalDate to) {
         return expenses.byCategory(userId, accountId, from, to);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<LocalDate, Map<UUID, Money>> limitSpendByDayAndCategory(UUID userId, UUID accountId, LocalDate from,
+                                                                       LocalDate to) {
+        return expenses.limitSpendByDayAndCategory(userId, accountId, from, to);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public int daysWithLimitSpend(UUID userId, UUID accountId, LocalDate through) {
+        return expenses.daysWithLimitSpend(userId, accountId, through);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<LocalDate> firstLimitSpendDate(UUID userId, UUID accountId) {
+        return expenses.firstLimitSpendDate(userId, accountId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, CategoryRef> categories(UUID userId) {
+        return expenses.categories(userId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Money totalSpentAll(UUID userId, LocalDate from, LocalDate to) {
+        return expenses.totalSpentAll(userId, from, to);
     }
 }

@@ -20,6 +20,9 @@ public interface ProfileApi {
 
     Optional<DayOfWeek> weekStartOf(UUID userId);
 
+    /** NORMAL when the user hasn't onboarded. */
+    AnomalySensitivity anomalySensitivityOf(UUID userId);
+
     /** IDs of all users that completed onboarding (used by the hourly job tick). */
     List<UUID> onboardedUserIds();
 }

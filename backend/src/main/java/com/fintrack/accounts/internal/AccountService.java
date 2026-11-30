@@ -4,6 +4,7 @@ import com.fintrack.accounts.AccountInfo;
 import com.fintrack.accounts.AccountType;
 import com.fintrack.accounts.AccountsApi;
 import com.fintrack.accounts.DailyLimits;
+import com.fintrack.accounts.GoalDirectory;
 import com.fintrack.accounts.LeftoverPolicy;
 import com.fintrack.ledger.LedgerAccountRef;
 import com.fintrack.ledger.LedgerService;
@@ -31,12 +32,14 @@ class AccountService implements AccountsApi {
     private final AccountStore store;
     private final LedgerService ledger;
     private final ProfileApi profiles;
+    private final GoalDirectory goals;
     private final Clock clock;
 
-    AccountService(AccountStore store, LedgerService ledger, ProfileApi profiles, Clock clock) {
+    AccountService(AccountStore store, LedgerService ledger, ProfileApi profiles, GoalDirectory goals, Clock clock) {
         this.store = store;
         this.ledger = ledger;
         this.profiles = profiles;
+        this.goals = goals;
         this.clock = clock;
     }
 
@@ -158,8 +161,14 @@ class AccountService implements AccountsApi {
                     || store.find(userId, v.leftoverTargetId()).filter(a -> !a.archived()).isEmpty()) {
                 errors.reject("leftoverTargetId", "Choose another active account");
             }
+        } else if (v.leftoverPolicy() == LeftoverPolicy.SWEEP_TO_GOAL) {
+            if (v.leftoverTargetId() == null) {
+                errors.reject("leftoverTargetId", "Choose the goal to sweep into");
+            } else if (!goals.isOpen(userId, v.leftoverTargetId())) {
+                errors.reject("leftoverTargetId", "Choose an open goal");
+            }
         } else if (v.leftoverTargetId() != null) {
-            errors.reject("leftoverTargetId", "Only used with SWEEP_TO_ACCOUNT");
+            errors.reject("leftoverTargetId", "Only used with SWEEP_TO_ACCOUNT or SWEEP_TO_GOAL");
         }
         errors.throwIfInvalid();
     }

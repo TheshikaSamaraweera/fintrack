@@ -1,5 +1,6 @@
 package com.fintrack.profile.internal;
 
+import com.fintrack.profile.AnomalySensitivity;
 import com.fintrack.profile.ProfileApi;
 import com.fintrack.profile.UserOnboarded;
 import com.fintrack.shared.ApiException;
@@ -75,6 +76,12 @@ class ProfileService implements ProfileApi {
     @Transactional(readOnly = true)
     public Optional<DayOfWeek> weekStartOf(UUID userId) {
         return profiles.findById(userId).map(Profile::weekStart);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AnomalySensitivity anomalySensitivityOf(UUID userId) {
+        return profiles.findById(userId).map(Profile::anomalySensitivity).orElse(AnomalySensitivity.NORMAL);
     }
 
     @Override

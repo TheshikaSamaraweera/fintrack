@@ -1,6 +1,7 @@
 package com.fintrack.profile.internal;
 
 import com.fintrack.identity.CurrentUser;
+import com.fintrack.profile.AnomalySensitivity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -20,16 +21,18 @@ class ProfileController {
         this.service = service;
     }
 
-    record ProfileRequest(String displayName, String currency, String timeZone, DayOfWeek weekStart, String locale) {
+    record ProfileRequest(String displayName, String currency, String timeZone, DayOfWeek weekStart, String locale,
+                          AnomalySensitivity anomalySensitivity) {
     }
 
     record ProfileResponse(boolean onboarded, String displayName, String currency, String timeZone,
-                           DayOfWeek weekStart, String locale) {
+                           DayOfWeek weekStart, String locale, AnomalySensitivity anomalySensitivity) {
 
-        static final ProfileResponse NOT_ONBOARDED = new ProfileResponse(false, null, null, null, null, null);
+        static final ProfileResponse NOT_ONBOARDED = new ProfileResponse(false, null, null, null, null, null, null);
 
         static ProfileResponse of(Profile p) {
-            return new ProfileResponse(true, p.displayName(), p.currency(), p.timeZone(), p.weekStart(), p.locale());
+            return new ProfileResponse(true, p.displayName(), p.currency(), p.timeZone(), p.weekStart(), p.locale(),
+                    p.anomalySensitivity());
         }
     }
 

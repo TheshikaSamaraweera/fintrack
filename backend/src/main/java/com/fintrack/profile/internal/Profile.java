@@ -1,5 +1,6 @@
 package com.fintrack.profile.internal;
 
+import com.fintrack.profile.AnomalySensitivity;
 import com.fintrack.shared.AssignedIdEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -36,6 +37,10 @@ class Profile extends AssignedIdEntity<UUID> {
     @Column(nullable = false)
     private String locale;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "anomaly_sensitivity", nullable = false)
+    private AnomalySensitivity anomalySensitivity = AnomalySensitivity.NORMAL;
+
     @Column(name = "onboarded_at", nullable = false)
     private Instant onboardedAt;
 
@@ -57,6 +62,9 @@ class Profile extends AssignedIdEntity<UUID> {
         this.timeZone = v.timeZone();
         this.weekStart = v.weekStart();
         this.locale = v.locale();
+        if (v.anomalySensitivity() != null) {
+            this.anomalySensitivity = v.anomalySensitivity();
+        }
         this.updatedAt = now;
     }
 
@@ -83,5 +91,9 @@ class Profile extends AssignedIdEntity<UUID> {
 
     String locale() {
         return locale;
+    }
+
+    AnomalySensitivity anomalySensitivity() {
+        return anomalySensitivity;
     }
 }

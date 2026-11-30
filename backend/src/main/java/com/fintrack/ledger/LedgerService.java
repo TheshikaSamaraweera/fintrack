@@ -4,6 +4,7 @@ import com.fintrack.ledger.internal.LedgerStore;
 import com.fintrack.shared.ApiException;
 import com.fintrack.shared.ErrorCode;
 import com.fintrack.shared.Money;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,10 +28,12 @@ public class LedgerService {
 
     private final LedgerStore store;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
-    LedgerService(LedgerStore store, Clock clock) {
+    LedgerService(LedgerStore store, Clock clock, ApplicationEventPublisher events) {
         this.store = store;
         this.clock = clock;
+        this.events = events;
     }
 
     /**
@@ -65,6 +68,8 @@ public class LedgerService {
         for (JournalCommand.Leg leg : command.legs()) {
             store.insertPosting(journalId, store.resolveAccount(command.userId(), leg.account()), leg.amount());
         }
+        events.publishEvent(new JournalPosted(command.userId(), journalId, command.type(),
+                command.legs().stream().map(JournalCommand.Leg::account).toList()));
         return new PostedJournal(journalId, true);
     }
 
@@ -82,9 +87,12 @@ public class LedgerService {
         UUID reversalId = UUID.randomUUID();
         store.insertJournal(reversalId, userId, JournalType.REVERSAL, original.businessDate(), occurredAt,
                 description, original.periodId(), journalId, null, null, clock.instant());
+        List<LedgerAccountRef> touched = new java.util.ArrayList<>();
         for (LedgerStore.PostingRow p : store.postingsOf(journalId)) {
             store.insertPosting(reversalId, p.ledgerAccountId(), p.amount().negate());
+            touched.add(store.refOf(p.ledgerAccountId()));
         }
+        events.publishEvent(new JournalPosted(userId, reversalId, JournalType.REVERSAL, touched));
         return new PostedJournal(reversalId, true);
     }
 
@@ -127,6 +135,20 @@ public class LedgerService {
                         store.postingsOf(journalId).stream()
                                 .map(p -> new JournalCommand.Leg(store.refOf(p.ledgerAccountId()), p.amount()))
                                 .toList()));
+    }
+
+    /** Movements into (positive) or out of (negative) {@code ref}, newest first; reversed ones are left out. */
+    @Transactional(readOnly = true)
+    public List<Movement> movements(UUID userId, LedgerAccountRef ref, int limit) {
+        return store.movements(userId, ref, limit).stream()
+                .map(m -> new Movement(m.journalId(), m.type(), m.businessDate(), m.occurredAt(), m.amount(),
+                        new LedgerAccountRef(m.counterKind(), m.counterRefId()), m.description()))
+                .toList();
+    }
+
+    /** @param counterparty where the money came from (amount &gt; 0) or went to (amount &lt; 0) */
+    public record Movement(UUID journalId, JournalType type, LocalDate businessDate, Instant occurredAt, Money amount,
+                           LedgerAccountRef counterparty, String description) {
     }
 
     public record JournalInfo(UUID id, JournalType type, LocalDate businessDate, UUID periodId, boolean reversed,

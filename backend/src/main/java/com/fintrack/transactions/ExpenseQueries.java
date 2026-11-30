@@ -21,4 +21,23 @@ public interface ExpenseQueries {
 
     /** All spend per category, largest first. {@code accountId} null = all accounts. */
     List<CategoryTotal> byCategory(UUID userId, UUID accountId, LocalDate from, LocalDate to);
+
+    /**
+     * Limit-counting spend (as {@link #limitSpendByDay}) per business date and category. Used for anomaly
+     * baselines; expenses excluded from the daily limit (rent, bills) are left out.
+     */
+    Map<LocalDate, Map<UUID, Money>> limitSpendByDayAndCategory(UUID userId, UUID accountId, LocalDate from,
+                                                                LocalDate to);
+
+    /** Number of distinct business dates up to {@code through} with at least one limit-counting expense. */
+    int daysWithLimitSpend(UUID userId, UUID accountId, LocalDate through);
+
+    /** Business date of the account's earliest limit-counting expense, if any. */
+    java.util.Optional<LocalDate> firstLimitSpendDate(UUID userId, UUID accountId);
+
+    /** All of the user's categories (archived included), by id. */
+    Map<UUID, CategoryRef> categories(UUID userId);
+
+    /** All spend across all accounts (including excluded expenses). */
+    Money totalSpentAll(UUID userId, LocalDate from, LocalDate to);
 }

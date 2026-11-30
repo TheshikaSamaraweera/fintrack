@@ -161,4 +161,24 @@ public final class TestUser {
     public DocumentContext overview(String accountId) throws Exception {
         return ok("/api/v1/accounts/" + accountId + "/overview");
     }
+
+    public String goal(String name, String target) throws Exception {
+        return expect(post("/api/v1/goals", json("name", name, "icon", "target", "targetAmount", target)), 201)
+                .read("$.id");
+    }
+
+    /** @param from "pool" or an account id */
+    public void contribute(String goalId, String from, String amount) throws Exception {
+        expect(post("/api/v1/goals/" + goalId + "/contributions", json("from", from, "amount", amount)), 201);
+    }
+
+    public void withdraw(String goalId, String to, String amount) throws Exception {
+        expect(post("/api/v1/goals/" + goalId + "/withdrawals", json("to", to, "amount", amount)), 201);
+    }
+
+    /** An expense in a named category. */
+    public String expense(String accountId, String category, String amount, String occurredAt) throws Exception {
+        return expect(post("/api/v1/expenses", json("accountId", accountId, "amount", amount, "categoryId",
+                category(category), "occurredAt", occurredAt)), 201).read("$.id");
+    }
 }

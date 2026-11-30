@@ -45,7 +45,8 @@ class MoneyMovementsApiTest extends IntegrationTest {
         var tooMuch = expect(user.post("/api/v1/allocations", json("toType", "ACCOUNT", "toId", acc,
                 "amount", "100000.01")), 422);
         assertThat((String) tooMuch.read("$.code")).isEqualTo("INSUFFICIENT_POOL");
-        expect(user.post("/api/v1/allocations", json("toType", "GOAL", "toId", acc, "amount", "1.00")), 400);
+        expect(user.post("/api/v1/allocations", json("toType", "GOAL", "toId", acc, "amount", "1.00")), 404);
+        expect(user.post("/api/v1/allocations", json("toType", "FD", "toId", acc, "amount", "1.00")), 400);
         expect(user.post("/api/v1/incomes", json("incomeSourceId", user.incomeSource(), "amount", "1.00",
                 "date", "2026-11-25")), 400);
     }

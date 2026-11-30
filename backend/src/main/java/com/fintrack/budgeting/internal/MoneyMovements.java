@@ -1,6 +1,7 @@
 package com.fintrack.budgeting.internal;
 
 import com.fintrack.accounts.AccountsApi;
+import com.fintrack.accounts.GoalDirectory;
 import com.fintrack.budgeting.PeriodApi;
 import com.fintrack.budgeting.WriteContext;
 import com.fintrack.ledger.Idempotency;
@@ -37,19 +38,21 @@ class MoneyMovements {
     private final AccountsApi accounts;
     private final IncomeSourceStore sources;
     private final ProfileApi profiles;
+    private final GoalDirectory goals;
     private final Clock clock;
 
     MoneyMovements(LedgerService ledger, PeriodApi periods, AccountsApi accounts, IncomeSourceStore sources,
-                   ProfileApi profiles, Clock clock) {
+                   ProfileApi profiles, GoalDirectory goals, Clock clock) {
         this.ledger = ledger;
         this.periods = periods;
         this.accounts = accounts;
         this.sources = sources;
         this.profiles = profiles;
+        this.goals = goals;
         this.clock = clock;
     }
 
-    /** @param from "pool" or an account id; same for {@code to} */
+    /** @param from "pool", an account id, "income:{id}" or "goal:{id}"; same for {@code to} */
     record MovementResponse(UUID journalId, JournalType type, Money amount, LocalDate businessDate, String from,
                             String to) {
     }
@@ -80,17 +83,21 @@ class MoneyMovements {
                 "income:" + sourceId, POOL);
     }
 
-    /** Allocate from the main pool to an account (SPEC §4.6). Goals arrive in Phase 2. */
+    /** Allocate from the main pool to an account or a goal (SPEC §4.6). */
     @Transactional
     MovementResponse allocate(UUID userId, String toType, String toId, String rawAmount, String idempotencyKey) {
         Validation v = new Validation();
-        if (toType == null || !toType.equalsIgnoreCase("ACCOUNT")) {
-            v.reject("toType", "Only ACCOUNT allocations are available for now");
+        boolean toGoal = toType != null && toType.strip().equalsIgnoreCase("GOAL");
+        if (toType == null || !(toGoal || toType.strip().equalsIgnoreCase("ACCOUNT"))) {
+            v.reject("toType", "Must be ACCOUNT or GOAL");
         }
-        UUID accountId = v.uuid("toId", toId, true);
+        UUID targetId = v.uuid("toId", toId, true);
         Money amount = Amounts.positive("amount", rawAmount, v.errors());
         v.throwIfInvalid();
-        Idempotency idem = Idempotency.fromHeader(idempotencyKey, Fingerprint.of("allocation", accountId, amount));
+        LedgerAccountRef to = toGoal ? LedgerAccountRef.goal(targetId) : LedgerAccountRef.account(targetId);
+        Idempotency idem = Idempotency.fromHeader(idempotencyKey,
+                toGoal ? Fingerprint.of("allocation", "goal", targetId, amount)
+                        : Fingerprint.of("allocation", targetId, amount));
 
         LocalDate today = profiles.today(userId);
         WriteContext ctx = periods.beginWrite(userId, today);
@@ -98,12 +105,17 @@ class MoneyMovements {
         if (replay.isPresent()) {
             return replayed(userId, replay.get().journalId());
         }
-        accounts.requireActive(userId, accountId);
+        if (toGoal) {
+            if (!goals.isOpen(userId, targetId)) {
+                throw ApiException.notFound("Goal not found");
+            }
+        } else {
+            accounts.requireActive(userId, targetId);
+        }
         requirePoolCovers(userId, amount);
         PostedJournal posted = ledger.post(JournalCommand.transfer(userId, JournalType.ALLOCATION, today,
-                clock.instant(), ctx.periodId(), LedgerAccountRef.mainPool(), LedgerAccountRef.account(accountId),
-                amount, null, null, idem));
-        return new MovementResponse(posted.journalId(), JournalType.ALLOCATION, amount, today, POOL, accountId.toString());
+                clock.instant(), ctx.periodId(), LedgerAccountRef.mainPool(), to, amount, null, null, idem));
+        return new MovementResponse(posted.journalId(), JournalType.ALLOCATION, amount, today, POOL, label(to));
     }
 
     /**
@@ -166,6 +178,7 @@ class MoneyMovements {
         return switch (ref.kind()) {
             case MAIN_POOL -> POOL;
             case INCOME -> "income:" + ref.refId();
+            case GOAL -> "goal:" + ref.refId();
             default -> ref.refId().toString();
         };
     }
