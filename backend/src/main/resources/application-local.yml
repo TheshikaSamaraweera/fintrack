@@ -3,5 +3,12 @@ app:
   auth:
     jwt-secret: ${JWT_SECRET:local-dev-secret-change-me-0123456789abcdef}
     cookie-secure: false
+    # The demo seeder logs in again after each simulated day; prod keeps the default of 10.
+    rate-limit-per-minute: ${AUTH_RATE_LIMIT:300}
   jobs:
     token: ${JOB_TOKEN:local-dev-job-token}
+  # Demo user with 60 days of history (SPEC §12), created on startup if missing. Local only.
+  demo:
+    enabled: ${DEMO_ENABLED:true}
+    email: demo@fintrack.local
+    password: demo-password-123

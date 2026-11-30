@@ -7,9 +7,10 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 
 /** A controllable clock for tests. Reset it in @BeforeEach. */
-public class MutableClock extends Clock {
+public class MutableClock extends Clock implements com.fintrack.shared.TimeTravel {
 
     private volatile Instant now;
+    private volatile Instant beforeTravel;
 
     public MutableClock(Instant start) {
         this.now = start;
@@ -17,6 +18,23 @@ public class MutableClock extends Clock {
 
     public void set(Instant instant) {
         this.now = instant;
+        this.beforeTravel = null;
+    }
+
+    @Override
+    public void travelTo(Instant instant) {
+        if (beforeTravel == null) {
+            beforeTravel = now;
+        }
+        now = instant;
+    }
+
+    @Override
+    public void returnToPresent() {
+        if (beforeTravel != null) {
+            now = beforeTravel;
+            beforeTravel = null;
+        }
     }
 
     public void advance(Duration duration) {
