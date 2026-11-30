@@ -136,6 +136,7 @@ Net saved after day 3 = +400.
 - Negative balances are always carried forward (never swept).
 - Must be idempotent: re-running month close for a closed period does nothing.
 - *Clarified in Phase 1:* balances are snapshotted before sweeping, so each account sweeps only its own leftover (money swept *into* an account during the same close stays there). A sweep whose target account is missing or archived is skipped (the money carries forward). `SWEEP_TO_GOAL` arrives with goals in Phase 2. Several missed months are closed oldest first in one catch-up. Sweeps use journal type `SWEEP` (not `TRANSFER`) so reports can tell them apart.
+- *Clarified in Phase 2:* `SWEEP_TO_GOAL` moves the leftover into the goal in `leftoverTargetId`; an archived or deleted goal means the money carries forward. Allocating from the pool to a goal (`POST /allocations` with `toType: GOAL`) is an `ALLOCATION` journal and counts in "allocated this month".
 
 
 ### 4.10 Summaries & visualizations
@@ -158,6 +159,13 @@ Net saved after day 3 = +400.
 
 Summaries are stored as JSON snapshots in `period_summary` at close time so they render instantly; the "current week/month so far" view is computed live.
 
+*Clarified in Phase 2:*
+- A week closes after its last day closes (the user's week start; job key `WEEK_CLOSE/<first day>`). The first week is the one containing the day the first period opened. If the week start setting changes, the next week may overlap the last closed one.
+- Snapshots: one for all accounts and one per open account (weeks), one per user (months). A closed period is served from its snapshot; an expense edit inside a closed week/month rebuilds the affected snapshots. Anomalies are attached when served, not stored in the snapshot.
+- Weekly "top 3 categories" include all expenses; the change is vs the 4 previous weeks' average (`null` when that average is 0). Day bars use limit-counting spend.
+- Monthly totals: *income* and *allocated* are main-pool flows; *spent* is all expenses; *saved* is the sum of closed day results (saved minus exceeded) on accounts with a limit; *goal contributions* is the net moved into goals; *pool change* is the main pool balance at month end minus at the start. Best/worst day are the highest/lowest closed day result across accounts.
+- Heatmap (per account): each day is `SAVED`, `EXCEEDED`, `ON_TARGET`, `NO_LIMIT`, `TODAY` or `FUTURE`, with an intensity 0–4 by |result| ÷ limit (≤25/50/75%/more). Cells also show `+`/`−`.
+
 ### 4.11 Overspend detection (rule-based, Phase 2)
 Computed at day close for `SPENDING` and `FAMILY` accounts.
 - **Learning gate:** an account needs ≥ 21 days with at least one expense before alerts are produced. Before that, the UI shows "Learning your pattern ({n}/21 days)."
@@ -170,6 +178,13 @@ Computed at day close for `SPENDING` and `FAMILY` accounts.
   - "Food on Saturday was 2,100 — 2.6× your usual Saturday (≈ 800)."
   - "Transport this week is 40% higher than your 4-week average (3,500 vs 2,500)."
 - **Feedback:** each alert has "Expected" and "One-time" buttons. Stored as labels on the alert. "One-time" expenses are excluded from future baselines. Labels feed the ML phase.
+- *Clarified in Phase 2:*
+  - Only expenses that count toward the daily limit are used (rent and bills marked "exclude" are ignored). Accounts without a limit on that day skip the checks (`minAbsolute` needs a limit).
+  - The learning gate counts days with at least one such expense, up to the checked day.
+  - History only goes back to the account's first such expense; the daily check needs ≥ 3 earlier occurrences of the weekday, the weekly check ≥ 2 earlier weeks (the message says "your N-week average"). With a baseline of 0 the message says "usually nothing".
+  - The sensitivity multiplier (Low/Normal/High = 4/3/2.5) applies to the daily check; the weekly check always uses 30%.
+  - "One-time" on a daily alert drops that day (for that category) from later daily and weekly baselines; on a weekly alert it drops that week. Labels can be cleared.
+  - Alerts are written once at day/week close and are not revised by later edits.
 
 ### 4.12 Goals (achievements)
 - Fields: name, image (icon from a preset set in v1; upload later), target amount, optional target date, priority (integer rank), status (`ACTIVE`, `ACHIEVED`, `ARCHIVED`).
@@ -182,6 +197,15 @@ Computed at day close for `SPENDING` and `FAMILY` accounts.
 - **Milestones:** events at 25/50/75/100%. 100% sets status `ACHIEVED` and shows a celebration screen.
 - **Sweep-to-goal prompt:** after day close, if a day result is SAVED, create a pending suggestion "You saved {x} yesterday. Move it to {top-priority goal}?" with Accept / Change goal / Dismiss. Accepting creates the contribution. Suggestions expire after 3 days.
 - **Impact hint** on the quick-add sheet (optional, Phase 2): "This purchase delays {goal} by ~N days" based on pace.
+- *Clarified in Phase 2:*
+  - `pace` is the **net** amount moved into the goal (contributions, allocations, sweeps, minus withdrawals) over the last 30 days including today, ÷ 30, never below 0. `projectedDate = today + ⌈remaining × 30 ÷ net⌉` (exact, not from a rounded pace). Status line: "On track" when the projection equals the target date, otherwise "Ahead/Behind by N days"; without a target date, "No target date"; without pace, "Not enough data yet". `progress%` is floored and capped at 100.
+  - `monthsLeft` = whole calendar months to the target date, rounded up, at least 1; `daysLeft` at least 1.
+  - Contributions/withdrawals take an `Idempotency-Key`. The source can't go below zero (`INSUFFICIENT_POOL` / `INSUFFICIENT_BALANCE`); a withdrawal is at most what's saved.
+  - Milestones fire once per goal and percent, whatever moved the money (including sweeps and allocations), and never again after dipping below. Reaching 100% sets `ACHIEVED`; raising the target above the saved amount sets it back to `ACTIVE` (reached milestones stay).
+  - Deleting: a never-used goal is deleted; a used goal with 0 saved is archived; money still in it → `409 GOAL_NOT_EMPTY`.
+  - Priorities: `PUT /goals/priorities {goalIds}` lists every open goal once, highest first. New goals go last.
+  - Sweep prompts are created at the first close of a SAVED day for the top-priority `ACTIVE` goal, for `min(result, account balance)`; none if there is no active goal. They expire after `day + 3`. Accepting moves the amount from the account (a `GOAL_CONTRIBUTION` dated today); accepting twice returns the first result; a dismissed or expired prompt is `409 SUGGESTION_NOT_PENDING`. A catch-up never creates prompts that would already be expired.
+  - Impact hint: `⌈amount × 30 ÷ net contributed in the last 30 days⌉` days for the top-priority active goal; hidden without pace.
 
 ### 4.13 Streaks (Phase 3)
 - Per account: consecutive days with result ≥ 0. Track current and best streak. Breaking a streak shows a neutral message, never a punishing one.
@@ -196,6 +220,7 @@ Computed at day close for `SPENDING` and `FAMILY` accounts.
 - Phase 3: Web Push via the PWA service worker (works on Android and on iOS 16.4+ when installed to the home screen).
 - Time-based notifications are sent by the hourly job tick (§7.3), so they arrive within the hour after their scheduled time; reminder times are chosen in whole hours.
 - Types: evening log reminder (configurable hour), 80% of daily limit reached, daily limit exceeded, weekly summary ready, monthly summary ready, anomaly alert, goal milestone, salary-expected reminder, FD maturity in 7 days.
+- *Clarified in Phase 2:* in-app types are `LIMIT_NEAR` (today's limit spend ≥ 80%), `LIMIT_EXCEEDED` (> 100%), `WEEKLY_SUMMARY`, `MONTHLY_SUMMARY`, `ANOMALY`, `GOAL_MILESTONE`, `SALARY_EXPECTED`. Each has a de-duplication key (e.g. per account and day for limits), so it appears once. The salary reminder fires from the job runner (tick or lazy catch-up) on or after a monthly source's day (clamped to the month length) when nothing from that source was recorded that month, once per source and month; sources created after that day wait for next month. The evening log reminder and notification preferences move to Phase 3 with Web Push. `GET /notifications` returns `{items, unreadCount, nextCursor}`, newest first.
 
 ### 4.16 Export (Phase 3)
 - CSV export of transactions for a date range.
@@ -203,6 +228,7 @@ Computed at day close for `SPENDING` and `FAMILY` accounts.
 
 ### 4.17 Settings
 Profile fields, categories (CRUD, with archive instead of delete if used), leftover policies, notification preferences, evening reminder time, anomaly sensitivity (Low/Normal/High → multiplier 4/3/2.5), data export, delete account (hard delete of all user data after password confirmation).
+*Clarified in Phase 2:* `anomalySensitivity` is a profile field (`LOW`/`NORMAL`/`HIGH`, default `NORMAL`); omitting it on `PUT /profile` keeps the current value.
 
 ### 4.18 Default categories (seeded per user, editable)
 Food, Groceries, Transport, Fuel, Bills & Utilities, Rent, Shopping, Health, Entertainment, Education, Family, Gifts, Personal Care, Travel, Other.
@@ -287,6 +313,13 @@ Stable error codes: `VALIDATION_FAILED`, `NOT_FOUND`, `PERIOD_CLOSED`, `INSUFFIC
 - `GET /accounts/{id}/day-results` returns closed days only (default: current month; max 366 days).
 - Phase 1 adds `GET /insights/category-breakdown?month&accountId` (spend per category, largest first) for the monthly donut; the full `/insights/monthly` arrives in Phase 2.
 - All Phase 1 endpoints need a completed onboarding (`404` otherwise).
+
+*Clarified in Phase 2:*
+- New error codes `GOAL_NOT_EMPTY` (409) and `SUGGESTION_NOT_PENDING` (409).
+- `GET /goals/{id}` returns `{goal, milestones, history}` (history: the last 50 movements, newest first, with a `counterparty` of `"pool"`, an account id or `"goal:{id}"`). `GET /goals?includeArchived`.
+- `POST /sweep-suggestions/{id}/accept` takes an optional `{goalId}` ("Change goal").
+- `GET /insights/weekly?weekStart&accountId` → `{summary, closed, anomalies}`; `weekStart` is aligned to the user's week start (default: this week). `GET /insights/monthly?month` → `{summary, closed}`. `GET /insights/heatmap?month&accountId` (account required). `GET /insights/daily?date&accountId`. `GET /insights/anomalies?from&to&accountId` (default last 30 days, newest first). `POST /insights/anomalies/{id}/label {label: EXPECTED|ONE_TIME|null}`.
+- `GET /accounts/{id}/overview` adds `learning {days, required, ready}` for accounts that support daily limits.
 
 Also public, outside `/api/v1`: `GET /api/v1/ping` (no DB), `GET /actuator/health/liveness` (no DB), `POST /internal/jobs/tick` (`X-Job-Token`). OpenAPI JSON at `/v3/api-docs` in non-prod profiles only.
 
@@ -432,6 +465,7 @@ Household entity, member invitations, shared FAMILY accounts with per-member att
 
 ## 12. Seed / demo data
 Provide a `local`-profile seeder that creates a demo user with 60 days of realistic expenses (weekday/weekend patterns, a salary each month, two accounts with daily limits, one goal, and a few deliberate spikes) so summaries, heatmaps, and anomalies are testable immediately.
+*Clarified in Phase 2:* the seeder runs at startup with the `local` profile and `app.demo.enabled=true` (`DEMO_ENABLED`), creates `demo@fintrack.local` once, and builds the history by moving the local clock day by day and calling the HTTP API, so all closes, sweeps, alerts and snapshots come from the real code. `DemoDatasetTest` runs the same seeder as the Phase 2 acceptance test.
 
 ---
 

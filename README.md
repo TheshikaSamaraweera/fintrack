@@ -14,7 +14,7 @@ overspend alerts, and savings goals. Mobile-first PWA + REST API, hosted for $0/
 | `ml-batch/` | Plain-JVM CLI for nightly ML jobs (Phase 4), run by GitHub Actions |
 | `.github/workflows/` | `ci.yml`, `deploy-api.yml`, `backup.yml` |
 
-**Status:** Phase 1 (MVP core) — ledger, income, accounts, allocations, transfers, expenses with daily limits and day results, month close with leftover policies, onboarding wizard, quick-add. Phase 0 (foundation) done.
+**Status:** Phase 2 (insights & goals) — goals with contributions, milestones and projections, sweep-to-goal, weekly/monthly summaries, calendar heatmap, rule-based overspend alerts, in-app notifications, local demo data. Phases 0 (foundation) and 1 (MVP core) done.
 
 ---
 
@@ -35,6 +35,11 @@ cd frontend && npm install && npm run dev
 ```
 
 Open http://localhost:5173 (use your browser's device toolbar at ~390 px width).
+
+**Demo data:** on first start the `local` profile creates `demo@fintrack.local` / `demo-password-123` with 60 days
+of history (two accounts with daily limits, salary, a goal, a few deliberate spikes), so summaries, the heatmap and
+spending alerts have something to show. It moves the local server's clock day by day while it seeds (about 15 s).
+Turn it off with `DEMO_ENABLED=false`.
 
 Everything in containers instead: `docker compose up --build`.
 
