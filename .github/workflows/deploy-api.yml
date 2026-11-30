@@ -61,8 +61,9 @@ jobs:
             ${{ steps.img.outputs.name }}:${{ github.sha }}
           for i in $(seq 1 30); do curl -sf localhost:8080/actuator/health/liveness && break; sleep 1; done
           curl -sf localhost:8080/api/v1/ping
-          TOKEN=$(curl -sf -X POST localhost:8080/api/v1/auth/register -H 'Content-Type: application/json' \
-            -d '{"email":"smoke@example.com","password":"smoke-test-pass"}' | jq -r .accessToken)
+          REG=$(curl -sf -X POST localhost:8080/api/v1/auth/register -H 'Content-Type: application/json' \
+            -d '{"email":"smoke@example.com","password":"smoke-test-pass"}')
+          TOKEN=$(echo "$REG" | jq -r .accessToken); USER_ID=$(echo "$REG" | jq -r .user.id)
           curl -sf -X POST localhost:8080/api/v1/profile/onboarding -H "Authorization: Bearer $TOKEN" \
             -H 'Content-Type: application/json' -d '{"displayName":"Smoke","currency":"LKR","timeZone":"Asia/Colombo"}'
           AUTH="Authorization: Bearer $TOKEN"; JSON='Content-Type: application/json'
@@ -79,6 +80,26 @@ jobs:
             -d "{\"accountId\":\"$ACC\",\"amount\":\"40.00\",\"categoryId\":\"$CAT\"}"
           test "$(curl -sf localhost:8080/api/v1/accounts/$ACC/overview -H "$AUTH" | jq -r .balance)" = "960.00"
           test "$(curl -sf localhost:8080/api/v1/accounts/$ACC/overview -H "$AUTH" | jq -r .today.remaining)" = "60.00"
+          # Phase 2: goal contribution + milestone, summaries, anomalies, notifications (JSON records in native).
+          GOAL=$(curl -sf -X POST localhost:8080/api/v1/goals -H "$AUTH" -H "$JSON" \
+            -d '{"name":"Bike","icon":"target","targetAmount":"400.00"}' | jq -r .id)
+          curl -sf -X POST localhost:8080/api/v1/goals/$GOAL/contributions -H "$AUTH" -H "$JSON" -H 'Idempotency-Key: smoke-3' \
+            -d "{\"from\":\"$ACC\",\"amount\":\"100.00\"}"
+          test "$(curl -sf localhost:8080/api/v1/goals/$GOAL -H "$AUTH" | jq -r '.goal.projection.progressPercent')" = "25"
+          test "$(curl -sf localhost:8080/api/v1/goals/$GOAL -H "$AUTH" | jq -r '.milestones[0].percent')" = "25"
+          WEEK=$(curl -sf "localhost:8080/api/v1/insights/weekly?accountId=$ACC" -H "$AUTH")
+          test "$(echo "$WEEK" | jq -r .summary.totalSpent)" = "40.00"
+          test "$(curl -sf localhost:8080/api/v1/insights/monthly -H "$AUTH" | jq -r .summary.totals.income)" = "1000.00"
+          curl -sf "localhost:8080/api/v1/insights/heatmap?accountId=$ACC" -H "$AUTH" | jq -e '.days | length >= 28'
+          curl -sf localhost:8080/api/v1/insights/anomalies -H "$AUTH" | jq -e 'type == "array"'
+          curl -sf localhost:8080/api/v1/sweep-suggestions -H "$AUTH" | jq -e 'type == "array"'
+          curl -sf localhost:8080/api/v1/notifications -H "$AUTH" | jq -e '.unreadCount >= 1'
+          # A stored snapshot is read back (Jackson → records in the native image).
+          echo "$WEEK" | jq -c .summary > week.json
+          echo "insert into period_summary values (gen_random_uuid(), '$USER_ID', 'WEEK', '$ACC', '2020-01-06', '2020-01-12', :'payload'::jsonb, now());" \
+            | PGPASSWORD=fintrack psql -h localhost -U fintrack fintrack -v ON_ERROR_STOP=1 -v payload="$(cat week.json)"
+          test "$(curl -sf "localhost:8080/api/v1/insights/weekly?weekStart=2020-01-06&accountId=$ACC" -H "$AUTH" | jq -r .summary.weekStart)" \
+            = "$(echo "$WEEK" | jq -r .summary.weekStart)"
           # Manual month close and API docs must not exist in the prod image.
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8080/api/v1/periods/$(date -u +%Y-%m)/close -H "$AUTH")" = "404"
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/v3/api-docs)" != "200"
