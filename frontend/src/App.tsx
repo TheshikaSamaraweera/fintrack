@@ -18,6 +18,9 @@ import { MonthlySummaryPage } from './pages/MonthlySummaryPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { WeeklySummaryPage } from './pages/WeeklySummaryPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { BillsPage } from './pages/BillsPage';
+import { MonthlyReportPage } from './pages/MonthlyReportPage';
+import { TemplatesPage } from './pages/TemplatesPage';
 
 export function App() {
   return (
@@ -44,7 +47,11 @@ export function App() {
             <Route path="notifications" element={<NotificationsPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="settings/categories" element={<CategoriesPage />} />
+            <Route path="settings/bills" element={<BillsPage />} />
+            <Route path="settings/templates" element={<TemplatesPage />} />
           </Route>
+          {/* Outside the app shell: a clean page to print or save as PDF. */}
+          <Route path="reports/:month" element={<MonthlyReportPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

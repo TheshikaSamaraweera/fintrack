@@ -85,7 +85,8 @@ async function fetchWithColdStartRetry(url: string, init: RequestInit): Promise<
       }
     } catch (err) {
       if (init.signal?.aborted) throw err;
-      if (timing.now() - started + delay > COLD_START_BUDGET_MS) {
+      // The device itself is offline: it isn't a sleeping server, so don't wait ~90 s (the offline queue takes over).
+      if (isOffline() || timing.now() - started + delay > COLD_START_BUDGET_MS) {
         setWaking(false);
         throw new ApiError({ status: 0, code: 'NETWORK_ERROR', detail: 'Cannot reach the server. Check your connection.' });
       }
@@ -94,6 +95,10 @@ async function fetchWithColdStartRetry(url: string, init: RequestInit): Promise<
     await timing.sleep(delay);
     delay = Math.min(delay * 2, 8_000);
   }
+}
+
+function isOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
 }
 
 async function toProblem(res: Response): Promise<Problem> {
@@ -155,4 +160,18 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   if (!res.ok) throw new ApiError(await toProblem(res));
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+/** Like {@link request}, for file downloads (CSV export): returns the body and the server's file name. */
+export async function download(path: string): Promise<{ blob: Blob; filename: string | null }> {
+  let res = await send(path, { headers: { Accept: '*/*' } });
+  if (res.status === 401) {
+    const token = await refreshSession();
+    if (token) res = await send(path, { headers: { Accept: '*/*' } });
+    else onSessionExpired?.();
+  }
+  if (!res.ok) throw new ApiError(await toProblem(res));
+  const disposition = res.headers.get('Content-Disposition') ?? '';
+  const filename = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? null;
+  return { blob: await res.blob(), filename };
 }

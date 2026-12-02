@@ -33,12 +33,24 @@ function AccountForm({ account }: { account?: Account }) {
   const [policy, setPolicy] = useState<LeftoverPolicy>(account?.leftoverPolicy ?? 'CARRY_FORWARD');
   const [target, setTarget] = useState(account?.leftoverTargetId ?? '');
   const [limit, setLimit] = useState(account?.dailyLimit ?? '');
+  const [fd, setFd] = useState({
+    principal: account?.fd?.principal ?? '',
+    ratePct: account?.fd ? String(account.fd.ratePct) : '',
+    startDate: account?.fd?.startDate ?? '',
+    maturityDate: account?.fd?.maturityDate ?? '',
+    autoRenew: account?.fd?.autoRenew ?? false,
+  });
   const [touched, setTouched] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const limitAllowed = type === 'SPENDING' || type === 'FAMILY';
   const parsedLimit = limit.trim() ? parseAmountInput(limit) : null;
   const limitInvalid = limit.trim() !== '' && parsedLimit === null;
   const needsTarget = policy === 'SWEEP_TO_ACCOUNT' || policy === 'SWEEP_TO_GOAL';
+  const isFd = type === 'FIXED_DEPOSIT';
+  const fdPrincipal = parseAmountInput(fd.principal);
+  const fdRateValid = /^\d{1,3}(\.\d{1,2})?$/.test(fd.ratePct.trim()) && Number(fd.ratePct) <= 100;
+  const fdDatesValid = !!fd.startDate && !!fd.maturityDate && fd.maturityDate > fd.startDate;
+  const fdInvalid = isFd && (!fdPrincipal || !fdRateValid || !fdDatesValid);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -49,6 +61,15 @@ function AccountForm({ account }: { account?: Account }) {
         icon,
         leftoverPolicy: policy,
         leftoverTargetId: policy === 'SWEEP_TO_ACCOUNT' || policy === 'SWEEP_TO_GOAL' ? target || null : null,
+        fd: isFd
+          ? {
+              principal: fdPrincipal ?? '',
+              ratePct: fd.ratePct.trim(),
+              startDate: fd.startDate,
+              maturityDate: fd.maturityDate,
+              autoRenew: fd.autoRenew,
+            }
+          : null,
       };
       const saved = account ? await accountsApi.update(account.id, body) : await accountsApi.create(body);
       const wanted = limitAllowed ? parsedLimit : null;
@@ -75,7 +96,7 @@ function AccountForm({ account }: { account?: Account }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTouched(true);
-    if (!name.trim() || limitInvalid || (needsTarget && !target)) return;
+    if (!name.trim() || limitInvalid || (needsTarget && !target) || fdInvalid) return;
     save.mutate();
   };
   const server = fieldErrors(save.error);
@@ -124,6 +145,86 @@ function AccountForm({ account }: { account?: Account }) {
           </div>
           {server.type && <p className="field-error">{server.type}</p>}
         </fieldset>
+
+        {isFd && (
+          <fieldset className="flex flex-col gap-3">
+            <legend className="field-label">Deposit terms</legend>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="fd-principal" className="field-label">
+                  Principal
+                </label>
+                <input
+                  id="fd-principal"
+                  inputMode="decimal"
+                  value={fd.principal}
+                  onChange={(e) => setFd({ ...fd, principal: e.target.value })}
+                  aria-invalid={touched && !fdPrincipal}
+                  className="field-input tabular-nums"
+                  placeholder="250000.00"
+                />
+                {((touched && !fdPrincipal) || server['fd.principal']) && (
+                  <p className="field-error">{server['fd.principal'] ?? 'Enter an amount'}</p>
+                )}
+              </div>
+              <div>
+                <label htmlFor="fd-rate" className="field-label">
+                  Rate (% a year)
+                </label>
+                <input
+                  id="fd-rate"
+                  inputMode="decimal"
+                  value={fd.ratePct}
+                  onChange={(e) => setFd({ ...fd, ratePct: e.target.value })}
+                  aria-invalid={touched && !fdRateValid}
+                  className="field-input tabular-nums"
+                  placeholder="9.25"
+                />
+                {((touched && !fdRateValid) || server['fd.ratePct']) && (
+                  <p className="field-error">{server['fd.ratePct'] ?? 'Like 9.25'}</p>
+                )}
+              </div>
+              <div>
+                <label htmlFor="fd-start" className="field-label">
+                  Start date
+                </label>
+                <input
+                  id="fd-start"
+                  type="date"
+                  value={fd.startDate}
+                  onChange={(e) => setFd({ ...fd, startDate: e.target.value })}
+                  className="field-input"
+                />
+              </div>
+              <div>
+                <label htmlFor="fd-maturity" className="field-label">
+                  Maturity date
+                </label>
+                <input
+                  id="fd-maturity"
+                  type="date"
+                  value={fd.maturityDate}
+                  onChange={(e) => setFd({ ...fd, maturityDate: e.target.value })}
+                  aria-invalid={touched && !fdDatesValid}
+                  className="field-input"
+                />
+              </div>
+            </div>
+            {((touched && !fdDatesValid) || server['fd.maturityDate']) && (
+              <p className="field-error">{server['fd.maturityDate'] ?? 'Choose a maturity date after the start date'}</p>
+            )}
+            <label className="flex min-h-11 items-center gap-3 text-sm">
+              <input
+                type="checkbox"
+                checked={fd.autoRenew}
+                onChange={(e) => setFd({ ...fd, autoRenew: e.target.checked })}
+                className="size-5 accent-[var(--color-brand)]"
+              />
+              Renews automatically at maturity
+            </label>
+            <p className="text-sm text-muted">We'll remind you 7 days before it matures. Interest is an estimate.</p>
+          </fieldset>
+        )}
 
         {limitAllowed && (
           <div>

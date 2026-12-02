@@ -38,6 +38,12 @@ export const ICON_PATHS = {
   tag: 'M3 12V3h9l9 9-9 9zM7.5 7.5h.01',
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zm4 4a2 2 0 0 0 4 0',
   trophy: 'M8 4h8v5a4 4 0 0 1-8 0zM8 6H4a3 3 0 0 0 4 4m8-4h4a3 3 0 0 1-4 4m-4 3v4m-4 4h8m-6-4h4',
+  flame: 'M12 21a6 6 0 0 0 6-6c0-4-3-6-4-10-1 2-2 3-3 3-1-1-1-2-1-3-2 2-4 5-4 10a6 6 0 0 0 6 6Zm0 0a2.5 2.5 0 0 0 2.5-2.5c0-1.5-1-2.5-2.5-4-1.5 1.5-2.5 2.5-2.5 4A2.5 2.5 0 0 0 12 21Z',
+  repeat: 'M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3m13-3v2a4 4 0 0 1-4 4H4',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 21h16',
+  moon: 'M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z',
+  cloud: 'M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z',
+  printer: 'M7 8V3h10v5M7 17H4v-7h16v7h-3M7 14h10v7H7z',
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

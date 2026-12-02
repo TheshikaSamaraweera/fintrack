@@ -27,6 +27,7 @@ export function account(overrides: Partial<Account> = {}): Account {
     archived: false,
     balance: '50000.00',
     dailyLimit: '1500.00',
+    fd: null,
     ...overrides,
   };
 }
@@ -45,6 +46,7 @@ export function renderWithData(
   if (seed.accounts) client.setQueryData(queryKeys.accounts, seed.accounts);
   if (seed.categories) client.setQueryData(queryKeys.categories, seed.categories);
   client.setQueryData(queryKeys.goals, seed.goals ?? []);
+  client.setQueryData(queryKeys.templates, []);
   const result = render(
     <QueryClientProvider client={client}>
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>{ui}</MemoryRouter>

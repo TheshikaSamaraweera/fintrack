@@ -7,6 +7,7 @@ import { useProfile } from '../hooks/useProfile';
 import { todayIn } from '../lib/dates';
 import { emptyDraft, toRequest, type ExpenseDraft } from '../lib/expenseDraft';
 import { impactDays, topGoal } from '../lib/goals';
+import { enqueue, isOfflineError } from '../lib/offlineQueue';
 import { big, parseAmountInput } from '../lib/money';
 import { ExpenseForm } from './ExpenseForm';
 import { Sheet } from './Sheet';
@@ -39,6 +40,7 @@ interface Props {
  * Quick-add (SPEC §8.2): amount → category → save. Optimistic: the sheet closes at once and balances
  * update in place; if the server rejects it, the cache is rolled back and the sheet reopens with the
  * draft and the error. A retry reuses the same Idempotency-Key, so it can't be recorded twice.
+ * Offline, the expense goes to the offline queue (SPEC §8.3) with that key and syncs later.
  */
 export function QuickAddSheet({ open, preselectAccountId, onOpenChange }: Props) {
   const qc = useQueryClient();
@@ -62,7 +64,23 @@ export function QuickAddSheet({ open, preselectAccountId, onOpenChange }: Props)
   }, [open, preselectAccountId, accounts]);
 
   const save = useMutation({
-    mutationFn: (vars: { body: ExpenseRequest; key: string }) => expensesApi.create(vars.body, vars.key),
+    // Run even when the browser is offline (TanStack Query would otherwise pause it): offline means "queue it".
+    networkMode: 'always',
+    /** Offline (or the request can't get through): keep it on the device and sync later with the same key. */
+    mutationFn: async (vars: { body: ExpenseRequest; key: string }): Promise<{ queued: boolean }> => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        await enqueue(vars.body, vars.key);
+        return { queued: true };
+      }
+      try {
+        await expensesApi.create(vars.body, vars.key);
+        return { queued: false };
+      } catch (err) {
+        if (!isOfflineError(err)) throw err;
+        await enqueue(vars.body, vars.key);
+        return { queued: true };
+      }
+    },
     onMutate: async ({ body }) => {
       await qc.cancelQueries({ queryKey: queryKeys.accounts });
       const prevAccounts = qc.getQueryData<Account[]>(queryKeys.accounts);
@@ -96,7 +114,8 @@ export function QuickAddSheet({ open, preselectAccountId, onOpenChange }: Props)
       setDraft(emptyDraft(draft.accountId, todayIn(profile?.timeZone)));
       setKey(newIdempotencyKey());
     },
-    onSettled: (_d, _e, { body }) => {
+    onSettled: (result, _e, { body }) => {
+      if (result?.queued) return; // keep the optimistic numbers until it syncs
       void refresh();
       void qc.invalidateQueries({ queryKey: ['accounts', body.accountId] });
     },

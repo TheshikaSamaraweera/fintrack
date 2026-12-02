@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { insightsApi, queryKeys } from '../api/endpoints';
 import { AccountCard } from '../components/AccountCard';
+import { BillDueCard } from '../components/BillDueCard';
+import { useQuickAdd } from '../components/quickAddContext';
 import { Icon } from '../components/Icon';
 import { IncomeSheet } from '../components/IncomeSheet';
 import { Money } from '../components/Money';
@@ -10,7 +12,7 @@ import { MoveMoneySheet } from '../components/MoveMoneySheet';
 import { NotificationBell } from '../components/NotificationBell';
 import { ProgressBar } from '../components/ProgressBar';
 import { SweepSuggestionCard } from '../components/SweepSuggestionCard';
-import { useAccounts, useGoals, usePool, useSweepSuggestions } from '../hooks/useMoneyData';
+import { useAccounts, useGoals, usePendingBills, usePool, useStreaks, useSweepSuggestions } from '../hooks/useMoneyData';
 import { useProfile } from '../hooks/useProfile';
 import { big } from '../lib/money';
 
@@ -32,6 +34,18 @@ export function HomePage() {
   const accounts = useAccounts();
   const goals = useGoals();
   const sweeps = useSweepSuggestions();
+  const bills = usePendingBills();
+  const streaks = useStreaks();
+  const quickAdd = useQuickAdd();
+  const [params, setParams] = useSearchParams();
+
+  // The evening reminder links to "/?add=1": open quick-add straight away.
+  useEffect(() => {
+    if (params.get('add') === '1') {
+      quickAdd.open();
+      setParams({}, { replace: true });
+    }
+  }, [params, setParams, quickAdd]);
   const anomalies = useQuery({ queryKey: queryKeys.anomalies(), queryFn: () => insightsApi.anomalies() });
   const latestAnomaly = anomalies.data?.find((a) => a.label === null);
   const [sheet, setSheet] = useState<'income' | 'move' | null>(null);
@@ -94,6 +108,14 @@ export function HomePage() {
         </div>
       </section>
 
+      {bills.data && bills.data.length > 0 && (
+        <section aria-label="Bills to confirm" className="flex flex-col gap-3">
+          {bills.data.slice(0, 3).map((d) => (
+            <BillDueCard key={d.id} due={d} />
+          ))}
+        </section>
+      )}
+
       {sweeps.data && sweeps.data.length > 0 && (
         <section aria-label="Saved money" className="flex flex-col gap-3">
           {sweeps.data.slice(0, 2).map((s) => (
@@ -129,7 +151,9 @@ export function HomePage() {
             </Link>
           </div>
         )}
-        {accounts.data?.map((a) => <AccountCard key={a.id} account={a} />)}
+        {accounts.data?.map((a) => (
+          <AccountCard key={a.id} account={a} streak={streaks.data?.find((s) => s.accountId === a.id)} />
+        ))}
       </section>
 
       {goals.data && goals.data.length > 0 && (

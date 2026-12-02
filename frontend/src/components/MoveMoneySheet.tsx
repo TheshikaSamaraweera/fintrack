@@ -7,6 +7,7 @@ import { parseAmountInput } from '../lib/money';
 import { ErrorText } from './ErrorText';
 import { Money } from './Money';
 import { Sheet } from './Sheet';
+import { TemplateApply } from './TemplateApply';
 
 const POOL = 'pool';
 
@@ -22,6 +23,11 @@ export function MoveMoneySheet({ open, onClose, initialFrom, initialTo }: {
 }) {
   return (
     <Sheet open={open} onClose={onClose} title="Move money">
+      {(initialFrom ?? POOL) === POOL && !initialTo && (
+        <div className="mb-5 border-b border-line pb-5">
+          <TemplateApply onDone={onClose} />
+        </div>
+      )}
       <MoveMoneyForm onDone={onClose} initialFrom={initialFrom} initialTo={initialTo} />
     </Sheet>
   );

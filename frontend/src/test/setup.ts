@@ -23,3 +23,6 @@ globalThis.ResizeObserver ??= class {
   unobserve() {}
   disconnect() {}
 };
+
+// IndexedDB for the offline expense queue.
+import 'fake-indexeddb/auto';

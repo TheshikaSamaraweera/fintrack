@@ -13,6 +13,9 @@ const ICONS: Record<AppNotification['type'], IconName> = {
   ANOMALY: 'alert',
   GOAL_MILESTONE: 'trophy',
   SALARY_EXPECTED: 'cash',
+  EVENING_REMINDER: 'moon',
+  BILL_DUE: 'repeat',
+  FD_MATURITY: 'lock',
 };
 
 export function NotificationsPage() {

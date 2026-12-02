@@ -1,5 +1,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { accountsApi, categoriesApi, goalsApi, moneyApi, notificationsApi, queryKeys, sweepsApi } from '../api/endpoints';
+import {
+  accountsApi,
+  categoriesApi,
+  goalsApi,
+  moneyApi,
+  notificationsApi,
+  queryKeys,
+  recurringApi,
+  streaksApi,
+  sweepsApi,
+  templatesApi,
+} from '../api/endpoints';
 
 export function useAccounts() {
   return useQuery({ queryKey: queryKeys.accounts, queryFn: () => accountsApi.list() });
@@ -38,6 +49,22 @@ export function useNotifications() {
   });
 }
 
+export function usePendingBills() {
+  return useQuery({ queryKey: queryKeys.dues, queryFn: () => recurringApi.dues() });
+}
+
+export function useBills() {
+  return useQuery({ queryKey: queryKeys.bills, queryFn: recurringApi.list });
+}
+
+export function useTemplates() {
+  return useQuery({ queryKey: queryKeys.templates, queryFn: templatesApi.list });
+}
+
+export function useStreaks() {
+  return useQuery({ queryKey: queryKeys.streaks, queryFn: streaksApi.list });
+}
+
 /**
  * After any money movement: balances, pool, overviews, day results, goals, summaries and notifications
  * may all change.
@@ -55,5 +82,6 @@ export function useRefreshMoney() {
       qc.invalidateQueries({ queryKey: queryKeys.sweeps }),
       qc.invalidateQueries({ queryKey: ['insights'] }),
       qc.invalidateQueries({ queryKey: queryKeys.notifications }),
+      qc.invalidateQueries({ queryKey: queryKeys.bills }),
     ]);
 }

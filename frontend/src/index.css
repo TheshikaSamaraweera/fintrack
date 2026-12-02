@@ -64,3 +64,28 @@ body {
     @apply m-0 mt-auto w-full max-w-none bg-transparent p-0 text-ink backdrop:bg-black/50;
   }
 }
+
+/* Printable monthly report (SPEC §4.16): light, ink on paper, no app chrome. */
+@media print {
+  :root {
+    --color-bg: #ffffff;
+    --color-surface: #ffffff;
+    --color-ink: #000000;
+    --color-muted: #444444;
+    --color-line: #cccccc;
+    --color-saved: #14532d;
+    --color-exceeded: #7f1d1d;
+  }
+  html {
+    color-scheme: light;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .report-section {
+    break-inside: avoid;
+  }
+  @page {
+    margin: 16mm;
+  }
+}

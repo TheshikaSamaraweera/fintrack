@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { queryKeys } from '../api/endpoints';
 import type { Account } from '../api/types';
 import { account, category, renderWithData } from '../test/render';
+import { list, remove } from '../lib/offlineQueue';
 import { QuickAddSheet } from './QuickAddSheet';
 
 function json(status: number, body: unknown): Response {
@@ -75,5 +76,28 @@ describe('QuickAddSheet', () => {
     expect(client.getQueryData<Account[]>(queryKeys.accounts)?.[0]?.balance).toBe('50000.00');
     expect(screen.getByLabelText(/Amount/)).toHaveValue('99');
     expect(screen.getByRole('alert')).toHaveTextContent(/month is closed/);
+  });
+
+  it('offline: keeps the expense on the device with its key and keeps the optimistic balance', async () => {
+    for (const item of await list()) await remove(item.key);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const onOpenChange = vi.fn();
+    const { client } = renderWithData(<QuickAddSheet open onOpenChange={onOpenChange} />, {
+      accounts: [account()],
+      categories,
+    });
+    await userEvent.type(screen.getByLabelText(/Amount/), '250');
+    await userEvent.click(screen.getByRole('button', { name: /Food/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save expense' }));
+
+    await waitFor(async () => expect(await list()).toHaveLength(1));
+    const [queued] = await list();
+    expect(queued?.body).toMatchObject({ accountId: 'acc-1', amount: '250.00', categoryId: 'c-food' });
+    expect(queued?.body.occurredAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(queued?.key).toMatch(/[0-9a-f-]{36}/);
+    expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/expenses'))).toBe(false);
+    expect(client.getQueryData<Account[]>(queryKeys.accounts)?.[0]?.balance).toBe('49750.00');
+    expect(onOpenChange).not.toHaveBeenCalledWith(true);
+    vi.restoreAllMocks();
   });
 });

@@ -1,5 +1,15 @@
 import { request } from './client';
 import type {
+  AccountStreak,
+  AllocationTemplate,
+  BillDue,
+  DueStatus,
+  NotificationSettings,
+  PushConfig,
+  RecurringBill,
+  RecurringBillRequest,
+  TemplateApplyResult,
+  TemplateLine,
   Account,
   AccountOverview,
   AnomalyAlert,
@@ -151,6 +161,54 @@ export const notificationsApi = {
   readAll: () => request<undefined>('/notifications/read-all', { method: 'POST' }),
 };
 
+export const recurringApi = {
+  list: () => request<RecurringBill[]>('/recurring-expenses'),
+  create: (body: RecurringBillRequest) => request<RecurringBill>('/recurring-expenses', { method: 'POST', body }),
+  update: (id: string, body: RecurringBillRequest) =>
+    request<RecurringBill>(`/recurring-expenses/${id}`, { method: 'PUT', body }),
+  remove: (id: string) => request<undefined>(`/recurring-expenses/${id}`, { method: 'DELETE' }),
+  dues: (status: DueStatus | 'ALL' = 'PENDING') => request<BillDue[]>(`/recurring-dues${query({ status })}`),
+  confirm: (id: string, amount: Amount | null, key?: string) =>
+    request<Expense>(`/recurring-dues/${id}/confirm`, { method: 'POST', body: { amount }, headers: idem(key) }),
+  skip: (id: string) => request<BillDue>(`/recurring-dues/${id}/skip`, { method: 'POST' }),
+};
+
+export const templatesApi = {
+  list: () => request<AllocationTemplate[]>('/allocation-templates'),
+  create: (body: { name: string; lines: TemplateLine[] }) =>
+    request<AllocationTemplate>('/allocation-templates', { method: 'POST', body }),
+  update: (id: string, body: { name: string; lines: TemplateLine[] }) =>
+    request<AllocationTemplate>(`/allocation-templates/${id}`, { method: 'PUT', body }),
+  remove: (id: string) => request<undefined>(`/allocation-templates/${id}`, { method: 'DELETE' }),
+  /** amounts: one per line ("0" skips a line); omitted = the saved amounts */
+  apply: (id: string, amounts: (Amount | null)[] | null, key?: string) =>
+    request<TemplateApplyResult>(`/allocation-templates/${id}/apply`, {
+      method: 'POST',
+      body: { amounts },
+      headers: idem(key),
+    }),
+};
+
+export const pushApi = {
+  config: () => request<PushConfig>('/push/config'),
+  subscribe: (subscription: PushSubscriptionJSON) =>
+    request<undefined>('/push-subscriptions', { method: 'POST', body: subscription }),
+  unsubscribe: (endpoint: string) => request<undefined>('/push-subscriptions', { method: 'DELETE', body: { endpoint } }),
+  test: () => request<{ sent: number }>('/push/test', { method: 'POST' }),
+  settings: () => request<NotificationSettings>('/notification-settings'),
+  saveSettings: (body: { eveningHour: number | null; pushTypes: string[] }) =>
+    request<NotificationSettings>('/notification-settings', { method: 'PUT', body }),
+};
+
+export const streaksApi = {
+  list: () => request<AccountStreak[]>('/streaks'),
+};
+
+/** The CSV comes back as a file (Content-Disposition), so it goes through fetch with the bearer token. */
+export const exportApi = {
+  transactionsCsvPath: (from: string, to: string) => `/export/transactions.csv${query({ from, to })}`,
+};
+
 export const queryKeys = {
   profile: ['profile'] as const,
   accounts: ['accounts'] as const,
@@ -173,4 +231,10 @@ export const queryKeys = {
   monthly: (month?: string) => ['insights', 'monthly', month] as const,
   heatmap: (accountId: string, month?: string) => ['insights', 'heatmap', accountId, month] as const,
   notifications: ['notifications'] as const,
+  bills: ['bills'] as const,
+  dues: ['bills', 'dues'] as const,
+  templates: ['templates'] as const,
+  streaks: ['accounts', 'streaks'] as const,
+  pushConfig: ['push', 'config'] as const,
+  notificationSettings: ['push', 'settings'] as const,
 };

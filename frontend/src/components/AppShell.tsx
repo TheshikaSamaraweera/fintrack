@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { BottomNav } from './BottomNav';
+import { OfflineSync } from './OfflineSync';
 import { QuickAddContext, type QuickAddApi } from './quickAddContext';
 import { QuickAddSheet } from './QuickAddSheet';
 import { WakingBanner } from './WakingBanner';
@@ -13,6 +14,7 @@ export function AppShell() {
     <QuickAddContext.Provider value={api}>
       <div className="mx-auto flex min-h-dvh max-w-md flex-col">
         <WakingBanner />
+        <OfflineSync />
         <main className="flex-1 px-4 pb-28 pt-[max(1rem,env(safe-area-inset-top))]">
           <Outlet />
         </main>

@@ -34,7 +34,10 @@ export type AccountType = NonNullable<Schemas['AccountResponse']['type']>;
 export type LeftoverPolicy = NonNullable<Schemas['AccountResponse']['leftoverPolicy']>;
 export type DayStatus = NonNullable<Schemas['DayResult']['status']>;
 
-export type Account = WithNull<Present<Schemas['AccountResponse']>, 'dailyLimit' | 'leftoverTargetId'>;
+export type Account = Omit<WithNull<Present<Schemas['AccountResponse']>, 'dailyLimit' | 'leftoverTargetId'>, 'fd'> & {
+  /** Only on FIXED_DEPOSIT accounts. */
+  fd: FixedDeposit | null;
+};
 export type AccountRequest = {
   name: string;
   type: AccountType;
@@ -43,19 +46,60 @@ export type AccountRequest = {
   sortOrder?: number;
   leftoverPolicy?: LeftoverPolicy;
   leftoverTargetId?: string | null;
+  fd?: FixedDepositRequest | null;
 };
+
+/** Fixed deposit terms with display-only figures (simple interest, actual/365). */
+export interface FixedDeposit {
+  principal: Amount;
+  /** percent per year, e.g. 10.5 */
+  ratePct: number;
+  startDate: string;
+  maturityDate: string;
+  autoRenew: boolean;
+  termDays: number;
+  expectedInterest: Amount;
+  maturityValue: Amount;
+  daysToMaturity: number;
+}
+export interface FixedDepositRequest {
+  principal: Amount;
+  ratePct: string;
+  startDate: string;
+  maturityDate: string;
+  autoRenew: boolean;
+}
 export type LimitRule = WithNull<Present<Schemas['LimitRule']>, 'amount'>;
 export type DailyLimit = Omit<WithNull<Present<Schemas['DailyLimitResponse']>, 'amount' | 'effectiveFrom'>, 'history'> & {
   history: LimitRule[];
 };
 export type TodayValues = WithNull<Present<Schemas['Today']>, 'limit' | 'remaining' | 'status'>;
 export type RunwayWarning = Present<Schemas['RunwayWarning']>;
-export type AccountOverview = Omit<Present<Schemas['AccountOverview']>, 'today' | 'runway' | 'learning'> & {
+export type AccountOverview = Omit<
+  Present<Schemas['AccountOverview']>,
+  'today' | 'runway' | 'learning' | 'streak' | 'reservedForBills'
+> & {
   today: TodayValues;
   runway: RunwayWarning | null;
   /** null for accounts without daily limits */
   learning: Learning | null;
+  /** null for accounts without daily limits */
+  streak: Streak | null;
+  /** this month's recurring bills not yet confirmed or skipped */
+  reservedForBills: Amount;
 };
+
+/** Consecutive closed days at or under the limit (SPEC §4.13). */
+export interface Streak {
+  current: number;
+  best: number;
+  currentSince: string | null;
+  /** the latest day over the limit, if any */
+  brokenOn: string | null;
+}
+export interface AccountStreak extends Streak {
+  accountId: string;
+}
 export type DayResult = Present<Schemas['DayResult']>;
 export type Expense = WithNull<Present<Schemas['ExpenseResponse']>, 'note' | 'replaces'>;
 export type ExpensePage = { items: Expense[]; nextCursor: string | null };
@@ -300,7 +344,10 @@ export type NotificationType =
   | 'MONTHLY_SUMMARY'
   | 'ANOMALY'
   | 'GOAL_MILESTONE'
-  | 'SALARY_EXPECTED';
+  | 'SALARY_EXPECTED'
+  | 'EVENING_REMINDER'
+  | 'BILL_DUE'
+  | 'FD_MATURITY';
 
 export interface AppNotification {
   id: string;
@@ -319,3 +366,67 @@ export interface NotificationPage {
 }
 
 export type AnomalySensitivity = 'LOW' | 'NORMAL' | 'HIGH';
+
+// ---- Phase 3 ------------------------------------------------------------------------------------------------
+
+export interface RecurringBill {
+  id: string;
+  name: string;
+  accountId: string;
+  categoryId: string;
+  amount: Amount;
+  dayOfMonth: number;
+  active: boolean;
+  /** null when paused */
+  nextDueDate: string | null;
+}
+export interface RecurringBillRequest {
+  name: string;
+  accountId: string;
+  categoryId: string;
+  amount: Amount;
+  dayOfMonth: number;
+  active?: boolean;
+}
+export type DueStatus = 'PENDING' | 'CONFIRMED' | 'SKIPPED' | 'MISSED';
+export interface BillDue {
+  id: string;
+  recurringId: string;
+  name: string;
+  accountId: string;
+  categoryId: string;
+  amount: Amount;
+  dueDate: string;
+  status: DueStatus;
+  expenseId: string | null;
+}
+
+export type TemplateTarget = 'ACCOUNT' | 'GOAL';
+export interface TemplateLine {
+  toType: TemplateTarget;
+  toId: string;
+  amount: Amount;
+}
+export interface AllocationTemplate {
+  id: string;
+  name: string;
+  total: Amount;
+  lines: TemplateLine[];
+}
+export interface TemplateApplyResult {
+  templateId: string;
+  total: Amount;
+  movements: Movement[];
+}
+
+export interface PushConfig {
+  enabled: boolean;
+  publicKey: string | null;
+}
+export interface NotificationSettings {
+  /** local hour 0–23 for the evening log reminder; null = off */
+  eveningHour: number | null;
+  pushTypes: NotificationType[];
+  /** devices subscribed to push */
+  devices: number;
+}

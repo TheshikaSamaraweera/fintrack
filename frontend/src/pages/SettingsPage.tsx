@@ -7,7 +7,16 @@ import { useAuth } from '../auth/useAuth';
 import { useProfile } from '../hooks/useProfile';
 import { Icon } from '../components/Icon';
 import { ProfileForm } from '../components/ProfileForm';
+import { ExportSection } from '../components/ExportSection';
+import { NotificationSettingsSection } from '../components/NotificationSettingsSection';
+import type { IconName } from '../lib/icons';
 import { SENSITIVITIES } from '../lib/labels';
+
+const MORE: { to: string; icon: IconName; label: string }[] = [
+  { to: '/settings/categories', icon: 'tag', label: 'Categories' },
+  { to: '/settings/bills', icon: 'repeat', label: 'Recurring bills' },
+  { to: '/settings/templates', icon: 'swap', label: 'Allocation templates' },
+];
 
 export function SettingsPage() {
   const { data: profile } = useProfile();
@@ -98,11 +107,19 @@ export function SettingsPage() {
         </section>
       )}
 
-      <Link to="/settings/categories" className="card flex min-h-14 items-center gap-3">
-        <Icon name="tag" className="size-5 text-muted" />
-        <span className="flex-1 font-medium">Categories</span>
-        <Icon name="chevron" className="size-5 text-muted" />
-      </Link>
+      {profile?.onboarded && <NotificationSettingsSection />}
+
+      <nav aria-label="More settings" className="card flex flex-col divide-y divide-line p-0">
+        {MORE.map((l) => (
+          <Link key={l.to} to={l.to} className="flex min-h-14 items-center gap-3 px-4">
+            <Icon name={l.icon} className="size-5 text-muted" />
+            <span className="flex-1 font-medium">{l.label}</span>
+            <Icon name="chevron" className="size-5 text-muted" />
+          </Link>
+        ))}
+      </nav>
+
+      {profile?.onboarded && <ExportSection />}
 
       <button
         type="button"

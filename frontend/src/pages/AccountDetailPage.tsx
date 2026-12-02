@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { accountsApi, categoriesApi, insightsApi, moneyApi, queryKeys } from '../api/endpoints';
-import type { AccountOverview, DayResult, Expense } from '../api/types';
+import type { AccountOverview, DayResult, Expense, FixedDeposit } from '../api/types';
 import { CategoryDonut, WeekBars, type DayBar } from '../components/Charts';
 import { Heatmap } from '../components/Heatmap';
 import { Icon } from '../components/Icon';
@@ -11,6 +11,7 @@ import { Money } from '../components/Money';
 import { MoveMoneySheet } from '../components/MoveMoneySheet';
 import { useQuickAdd } from '../components/quickAddContext';
 import { ResultBadge } from '../components/ResultBadge';
+import { StreakChip } from '../components/StreakChip';
 import { useOverview } from '../hooks/useMoneyData';
 import { useProfile } from '../hooks/useProfile';
 import { addDays, formatDay, startOfWeek, timeIn, todayIn } from '../lib/dates';
@@ -83,6 +84,8 @@ export function AccountDetailPage() {
       </header>
 
       {overview.data ? <Header overview={overview.data} /> : <div className="card h-40 animate-pulse" aria-label="Loading" />}
+
+      {a?.fd && <FixedDepositPanel fd={a.fd} balance={a.balance} locale={profile?.locale} />}
 
       {overview.data?.runway && (
         <div role="status" className="flex gap-3 rounded-2xl border border-exceeded/40 bg-exceeded/10 p-3 text-sm">
@@ -184,13 +187,25 @@ export function AccountDetailPage() {
 function Header({ overview: o }: { overview: AccountOverview }) {
   const negative = o.balance.startsWith('-');
   const net = o.netSavedThisPeriod;
+  const reserved = o.reservedForBills !== '0.00';
   return (
     <section className="card" aria-label="Account summary">
-      <p className="text-sm text-muted">Balance</p>
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-sm text-muted">Balance</p>
+        <StreakChip streak={o.streak} />
+      </div>
       <p className={`text-3xl font-bold ${negative ? 'text-exceeded' : ''}`}>
         <Money amount={o.balance} />
       </p>
       {negative && <p className="text-sm text-exceeded">This account is overdrawn.</p>}
+      {reserved && (
+        <p className="mt-1 flex items-center gap-1.5 text-sm text-muted">
+          <Icon name="repeat" className="size-4" />
+          <span>
+            <Money amount={o.reservedForBills} /> reserved for upcoming bills this month
+          </span>
+        </p>
+      )}
       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
         <Stat label="Opening this month" value={<Money amount={o.openingAmount} />} />
         <Stat label="Spent this month" value={<Money amount={o.spentThisPeriod} />} />
@@ -206,6 +221,35 @@ function Header({ overview: o }: { overview: AccountOverview }) {
         <Stat label="Safe to spend / day" value={<Money amount={o.safeToSpendPerDay} />} />
         {o.today.limit && <Stat label="Daily limit" value={<Money amount={o.today.limit} />} />}
       </dl>
+    </section>
+  );
+}
+
+/** Deposit terms with display-only figures (SPEC §4.5). */
+function FixedDepositPanel({ fd, balance, locale }: { fd: FixedDeposit; balance: string; locale?: string }) {
+  const soon = fd.daysToMaturity <= 7;
+  return (
+    <section className="card" aria-label="Fixed deposit">
+      <h2 className="font-semibold">Fixed deposit</h2>
+      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+        <Stat label="Principal" value={<Money amount={fd.principal} />} />
+        <Stat label="Rate" value={`${fd.ratePct}% a year`} />
+        <Stat label="Started" value={formatDay(fd.startDate, locale, { year: 'numeric', weekday: undefined })} />
+        <Stat label="Matures" value={formatDay(fd.maturityDate, locale, { year: 'numeric', weekday: undefined })} />
+        <Stat label="Expected interest" value={<Money amount={fd.expectedInterest} />} />
+        <Stat label="At maturity" value={<Money amount={fd.maturityValue} />} />
+      </dl>
+      <p className={`mt-3 text-sm ${soon ? 'font-medium text-brand' : 'text-muted'}`} role={soon ? 'status' : undefined}>
+        {fd.daysToMaturity === 0
+          ? 'Matured.'
+          : `${fd.daysToMaturity} ${fd.daysToMaturity === 1 ? 'day' : 'days'} to maturity.`}{' '}
+        {fd.autoRenew ? 'Set to renew automatically.' : 'Not set to renew.'}
+      </p>
+      {balance === '0.00' && (
+        <p className="mt-1 text-xs text-muted">
+          Figures are estimates (simple interest). Move the deposit's money into this account to track it in your balance.
+        </p>
+      )}
     </section>
   );
 }
