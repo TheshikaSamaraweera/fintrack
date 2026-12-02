@@ -2,6 +2,7 @@ package com.fintrack.accounts.internal;
 
 import com.fintrack.accounts.AccountInfo;
 import com.fintrack.accounts.AccountType;
+import com.fintrack.accounts.FixedDeposit;
 import com.fintrack.accounts.DailyLimits;
 import com.fintrack.accounts.LeftoverPolicy;
 import com.fintrack.accounts.LimitRule;
@@ -43,8 +44,49 @@ class AccountController {
         this.profiles = profiles;
     }
 
+    /** {@code ratePct}: percent per year, e.g. "10.50". Dates are YYYY-MM-DD. */
+    record FdRequest(String principal, String ratePct, String startDate, String maturityDate, Boolean autoRenew) {
+
+        FixedDeposit parse(Validation v) {
+            Money principal = Amounts.positive("fd.principal", this.principal, v.errors());
+            java.math.BigDecimal rate = null;
+            try {
+                rate = ratePct == null || ratePct.isBlank() ? null : new java.math.BigDecimal(ratePct.strip());
+            } catch (NumberFormatException e) {
+                // reported below
+            }
+            if (rate == null || rate.signum() < 0 || rate.compareTo(java.math.BigDecimal.valueOf(100)) > 0
+                    || rate.stripTrailingZeros().scale() > 2) {
+                v.reject("fd.ratePct", "Use a yearly rate between 0 and 100, like 10.50");
+                rate = null;
+            }
+            LocalDate start = date(v, "fd.startDate", startDate);
+            LocalDate maturity = date(v, "fd.maturityDate", maturityDate);
+            if (start != null && maturity != null && !maturity.isAfter(start)) {
+                v.reject("fd.maturityDate", "Must be after the start date");
+            }
+            if (principal == null || rate == null || start == null || maturity == null || v.has("fd.maturityDate")) {
+                return null;
+            }
+            return new FixedDeposit(principal, rate.setScale(2), start, maturity, Boolean.TRUE.equals(autoRenew));
+        }
+
+        private static LocalDate date(Validation v, String field, String raw) {
+            if (raw == null || raw.isBlank()) {
+                v.reject(field, "Required");
+                return null;
+            }
+            try {
+                return LocalDate.parse(raw.strip());
+            } catch (java.time.format.DateTimeParseException e) {
+                v.reject(field, "Use YYYY-MM-DD");
+                return null;
+            }
+        }
+    }
+
     record AccountRequest(String name, String type, String color, String icon, Integer sortOrder,
-                          String leftoverPolicy, String leftoverTargetId) {
+                          String leftoverPolicy, String leftoverTargetId, FdRequest fd) {
 
         AccountService.AccountValues parse() {
             Validation v = new Validation();
@@ -58,18 +100,29 @@ class AccountController {
             if (sortOrder != null && (sortOrder < 0 || sortOrder > 10_000)) {
                 v.reject("sortOrder", "Must be between 0 and 10000");
             }
+            FixedDeposit deposit = fd == null ? null : fd.parse(v);
             v.throwIfInvalid();
-            return new AccountService.AccountValues(name, type, color, icon, sortOrder, policy, target);
+            return new AccountService.AccountValues(name, type, color, icon, sortOrder, policy, target, deposit);
+        }
+    }
+
+    /** Display-only figures (SPEC §4.5): simple interest, actual/365. */
+    record FdView(Money principal, java.math.BigDecimal ratePct, LocalDate startDate, LocalDate maturityDate,
+                  boolean autoRenew, long termDays, Money expectedInterest, Money maturityValue, long daysToMaturity) {
+
+        static FdView of(FixedDeposit fd, LocalDate today) {
+            return fd == null ? null : new FdView(fd.principal(), fd.ratePct(), fd.startDate(), fd.maturityDate(),
+                    fd.autoRenew(), fd.termDays(), fd.expectedInterest(), fd.maturityValue(), fd.daysToMaturity(today));
         }
     }
 
     record AccountResponse(UUID id, String name, AccountType type, String color, String icon, int sortOrder,
                            LeftoverPolicy leftoverPolicy, UUID leftoverTargetId, boolean archived, Money balance,
-                           Money dailyLimit) {
+                           Money dailyLimit, FdView fd) {
 
-        static AccountResponse of(AccountInfo a, Money balance, Money dailyLimit) {
+        static AccountResponse of(AccountInfo a, Money balance, Money dailyLimit, FdView fd) {
             return new AccountResponse(a.id(), a.name(), a.type(), a.color(), a.icon(), a.sortOrder(),
-                    a.leftoverPolicy(), a.leftoverTargetId(), a.archived(), balance, dailyLimit);
+                    a.leftoverPolicy(), a.leftoverTargetId(), a.archived(), balance, dailyLimit, fd);
         }
     }
 
@@ -84,9 +137,13 @@ class AccountController {
         UUID userId = CurrentUser.require();
         LocalDate today = profiles.today(userId);
         Map<UUID, Money> balances = ledger.balances(userId, LedgerAccountKind.ACCOUNT);
+        Map<UUID, FixedDeposit> deposits = service.fixedDeposits(userId);
         return service.list(userId, includeArchived).stream()
                 .map(a -> AccountResponse.of(a, balances.getOrDefault(a.id(), Money.ZERO),
-                        service.dailyLimits(userId, a.id()).on(today).orElse(null)))
+                        service.dailyLimits(userId, a.id()).on(today).orElse(null),
+                        a.type() == AccountType.FIXED_DEPOSIT
+                                ? FdView.of(deposits.containsKey(a.id()) ? deposits.get(a.id())
+                                : service.fixedDeposit(userId, a.id()).orElse(null), today) : null))
                 .toList();
     }
 
@@ -94,7 +151,7 @@ class AccountController {
     ResponseEntity<AccountResponse> create(@RequestBody AccountRequest request) {
         UUID userId = CurrentUser.require();
         AccountInfo account = service.create(userId, request.parse());
-        return ResponseEntity.status(HttpStatus.CREATED).body(AccountResponse.of(account, Money.ZERO, null));
+        return ResponseEntity.status(HttpStatus.CREATED).body(response(userId, account));
     }
 
     @GetMapping("/{id}")
@@ -130,8 +187,10 @@ class AccountController {
     }
 
     private AccountResponse response(UUID userId, AccountInfo a) {
+        LocalDate today = profiles.today(userId);
         return AccountResponse.of(a, ledger.balance(userId, com.fintrack.ledger.LedgerAccountRef.account(a.id())),
-                service.dailyLimits(userId, a.id()).on(profiles.today(userId)).orElse(null));
+                service.dailyLimits(userId, a.id()).on(today).orElse(null),
+                FdView.of(service.fixedDeposit(userId, a.id()).orElse(null), today));
     }
 
     private static DailyLimitResponse limitResponse(DailyLimits limits, LocalDate today) {

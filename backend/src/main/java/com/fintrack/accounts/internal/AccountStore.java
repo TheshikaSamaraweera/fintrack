@@ -2,6 +2,7 @@ package com.fintrack.accounts.internal;
 
 import com.fintrack.accounts.AccountInfo;
 import com.fintrack.accounts.AccountType;
+import com.fintrack.accounts.FixedDeposit;
 import com.fintrack.accounts.LeftoverPolicy;
 import com.fintrack.accounts.LimitRule;
 import com.fintrack.shared.Money;
@@ -102,5 +103,39 @@ class AccountStore {
                         on conflict (account_id, effective_from) do update set amount = excluded.amount
                         """, UUID.randomUUID(), accountId, amount == null ? null : amount.amount(),
                 Date.valueOf(effectiveFrom), Timestamp.from(now));
+    }
+
+    private static final RowMapper<FixedDeposit> FD = (rs, i) -> new FixedDeposit(Money.of(rs.getBigDecimal("principal")),
+            rs.getBigDecimal("interest_rate"), rs.getDate("start_date").toLocalDate(),
+            rs.getDate("maturity_date").toLocalDate(), rs.getBoolean("auto_renew"));
+
+    Optional<FixedDeposit> fixedDeposit(UUID accountId) {
+        return jdbc.query("select * from fd_details where account_id = ?", FD, accountId).stream().findFirst();
+    }
+
+    java.util.Map<UUID, FixedDeposit> fixedDeposits(UUID userId) {
+        java.util.Map<UUID, FixedDeposit> out = new java.util.LinkedHashMap<>();
+        jdbc.query("""
+                select f.* from fd_details f join account a on a.id = f.account_id
+                where a.user_id = ? and not a.archived order by f.maturity_date
+                """, rs -> {
+            out.put(rs.getObject("account_id", UUID.class), FD.mapRow(rs, 0));
+        }, userId);
+        return out;
+    }
+
+    void saveFixedDeposit(UUID accountId, FixedDeposit fd) {
+        if (fd == null) {
+            jdbc.update("delete from fd_details where account_id = ?", accountId);
+            return;
+        }
+        jdbc.update("""
+                        insert into fd_details (account_id, principal, interest_rate, start_date, maturity_date, auto_renew)
+                        values (?, ?, ?, ?, ?, ?)
+                        on conflict (account_id) do update set principal = excluded.principal,
+                            interest_rate = excluded.interest_rate, start_date = excluded.start_date,
+                            maturity_date = excluded.maturity_date, auto_renew = excluded.auto_renew
+                        """, accountId, fd.principal().amount(), fd.ratePct(), Date.valueOf(fd.startDate()),
+                Date.valueOf(fd.maturityDate()), fd.autoRenew());
     }
 }

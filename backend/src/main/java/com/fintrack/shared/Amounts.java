@@ -46,4 +46,19 @@ public final class Amounts {
     public static Money optionalPositive(String field, String raw, Map<String, String> errors) {
         return raw == null || raw.isBlank() ? null : positive(field, raw, errors);
     }
+
+    /** Like {@link #positive} but zero is allowed (e.g. "skip this line"). */
+    public static Money nonNegative(String field, String raw, Map<String, String> errors) {
+        if (raw != null && !raw.isBlank()) {
+            try {
+                BigDecimal value = new BigDecimal(raw.trim());
+                if (value.signum() == 0 && value.stripTrailingZeros().scale() <= Money.SCALE) {
+                    return Money.ZERO;
+                }
+            } catch (NumberFormatException ignored) {
+                // reported by positive()
+            }
+        }
+        return positive(field, raw, errors);
+    }
 }

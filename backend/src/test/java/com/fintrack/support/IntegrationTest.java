@@ -1,5 +1,6 @@
 package com.fintrack.support;
 
+import com.fintrack.notifications.internal.RecordingPushTransport;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -48,6 +49,12 @@ public abstract class IntegrationTest {
         @Primary
         MutableClock testClock() {
             return new MutableClock(START);
+        }
+
+        @Bean
+        @Primary
+        RecordingPushTransport recordingPushTransport() {
+            return new RecordingPushTransport();
         }
     }
 }

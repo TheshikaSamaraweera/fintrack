@@ -1,5 +1,6 @@
 package com.fintrack.budgeting.internal;
 
+import com.fintrack.budgeting.DailyStep;
 import com.fintrack.budgeting.PeriodCloseStep;
 import com.fintrack.budgeting.PeriodView;
 import com.fintrack.profile.ProfileApi;
@@ -37,18 +38,20 @@ public class PeriodProcessor {
     private final JobRunLog jobRunLog;
     private final MonthCloser monthCloser;
     private final ObjectProvider<PeriodCloseStep> steps;
+    private final ObjectProvider<DailyStep> dailySteps;
     private final SalaryReminders salaryReminders;
     private final ProfileApi profiles;
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
     PeriodProcessor(PeriodStore periods, JobRunLog jobRunLog, MonthCloser monthCloser,
-                    ObjectProvider<PeriodCloseStep> steps, SalaryReminders salaryReminders, ProfileApi profiles,
-                    JdbcTemplate jdbc, Clock clock) {
+                    ObjectProvider<PeriodCloseStep> steps, ObjectProvider<DailyStep> dailySteps,
+                    SalaryReminders salaryReminders, ProfileApi profiles, JdbcTemplate jdbc, Clock clock) {
         this.periods = periods;
         this.jobRunLog = jobRunLog;
         this.monthCloser = monthCloser;
         this.steps = steps;
+        this.dailySteps = dailySteps;
         this.salaryReminders = salaryReminders;
         this.profiles = profiles;
         this.jdbc = jdbc;
@@ -88,12 +91,18 @@ public class PeriodProcessor {
     }
 
     /**
-     * Time-based reminders. Run from {@link com.fintrack.budgeting.JobRunner} (hourly tick and lazy catch-up)
-     * only, not before every write, so recording the salary doesn't first trigger "did you receive it?".
+     * Time-based work: salary reminders, then every {@link DailyStep} (due bills, evening and FD reminders).
+     * Run from {@link com.fintrack.budgeting.JobRunner} (hourly tick and lazy catch-up) only, not before every
+     * write, so recording the salary doesn't first trigger "did you receive it?".
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public int sendReminders(UUID userId, ZoneId zone, LocalDate today) {
-        return salaryReminders.run(userId, zone, today);
+        int units = salaryReminders.run(userId, zone, today);
+        java.time.ZonedDateTime now = clock.instant().atZone(zone);
+        for (DailyStep step : dailySteps.orderedStream().toList()) {
+            units += step.run(userId, now);
+        }
+        return units;
     }
 
     /** Non-prod: close an OPEN period now, even if its month hasn't ended (SPEC §4.9 manual trigger). */

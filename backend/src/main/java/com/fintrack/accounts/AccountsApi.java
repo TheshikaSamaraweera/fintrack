@@ -15,4 +15,10 @@ public interface AccountsApi {
     List<AccountInfo> list(UUID userId, boolean includeArchived);
 
     DailyLimits dailyLimits(UUID userId, UUID accountId);
+
+    /** Terms of a FIXED_DEPOSIT account, if it is one. */
+    Optional<FixedDeposit> fixedDeposit(UUID userId, UUID accountId);
+
+    /** Terms of every active FIXED_DEPOSIT account, by account id. */
+    java.util.Map<UUID, FixedDeposit> fixedDeposits(UUID userId);
 }

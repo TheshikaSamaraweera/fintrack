@@ -64,3 +64,8 @@ app:
   jobs:
     token: ${JOB_TOKEN:}
     lazy-catch-up-interval: 5m
+  # Web Push (VAPID, RFC 8292). Both keys empty = push off; in-app notifications still work.
+  push:
+    vapid-public-key: ${VAPID_PUBLIC_KEY:}
+    vapid-private-key: ${VAPID_PRIVATE_KEY:}
+    subject: ${APP_BASE_URL:mailto:admin@fintrack.invalid}

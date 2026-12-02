@@ -88,6 +88,13 @@ class ExpenseStore {
         return jdbc.query(sql.toString(), MAPPER, args.toArray());
     }
 
+    /** Every live expense of the user in the range, oldest first (CSV export). */
+    List<Expense> all(UUID userId, LocalDate from, LocalDate to) {
+        return jdbc.query("select " + COLUMNS + " from expense_detail where user_id = ? and reversed_at is null"
+                        + " and business_date between ? and ? order by occurred_at, journal_id",
+                MAPPER, userId, java.sql.Date.valueOf(from), java.sql.Date.valueOf(to));
+    }
+
     Map<LocalDate, Money> limitSpendByDay(UUID userId, UUID accountId, LocalDate from, LocalDate to) {
         Map<LocalDate, Money> result = new TreeMap<>();
         jdbc.query("""

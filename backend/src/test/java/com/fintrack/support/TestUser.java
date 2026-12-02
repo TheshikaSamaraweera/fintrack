@@ -72,6 +72,11 @@ public final class TestUser {
         return perform(() -> auth(MockMvcRequestBuilders.delete(url)));
     }
 
+    public ResultActions deleteJson(String url, String json) throws Exception {
+        return perform(() -> auth(MockMvcRequestBuilders.delete(url))
+                .contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
     private MockHttpServletRequestBuilder auth(MockHttpServletRequestBuilder req) {
         return req.header("Authorization", bearer);
     }
@@ -180,5 +185,14 @@ public final class TestUser {
     public String expense(String accountId, String category, String amount, String occurredAt) throws Exception {
         return expect(post("/api/v1/expenses", json("accountId", accountId, "amount", amount, "categoryId",
                 category(category), "occurredAt", occurredAt)), 201).read("$.id");
+    }
+
+    public void tick() throws Exception {
+        mvc.perform(MockMvcRequestBuilders.post("/internal/jobs/tick").header("X-Job-Token", "test-job-token"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isAccepted());
+    }
+
+    public List<String> notificationTypes() throws Exception {
+        return ok("/api/v1/notifications").read("$.items[*].type");
     }
 }

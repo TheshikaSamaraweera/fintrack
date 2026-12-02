@@ -5,6 +5,10 @@ app:
     rate-limit-per-minute: 10000
   jobs:
     token: test-job-token
+  push:
+    vapid-public-key: BKH6JnswP4b7PF3NmYu1bektaV635FeaiThF1adIwl1ZY39UBtjS0Z9bXKAuTS2rv0jGzCFM7efUchgLrDX80vM
+    vapid-private-key: w-geFFSjKH05miwYCqlvtJS96HhO5lR3H1yUlMh_QIE
+    async: false
 logging:
   level:
     root: WARN

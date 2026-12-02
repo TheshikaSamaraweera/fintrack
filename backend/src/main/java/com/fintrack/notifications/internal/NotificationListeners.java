@@ -7,7 +7,9 @@ import com.fintrack.insights.DailyLimitAlert;
 import com.fintrack.insights.SummaryReady;
 import com.fintrack.insights.SummaryScope;
 import com.fintrack.notifications.NotificationType;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
+import com.fintrack.transactions.BillDue;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -22,10 +24,12 @@ import java.util.UUID;
 class NotificationListeners {
 
     private final NotificationStore store;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
-    NotificationListeners(NotificationStore store, Clock clock) {
+    NotificationListeners(NotificationStore store, ApplicationEventPublisher events, Clock clock) {
         this.store = store;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -76,8 +80,22 @@ class NotificationListeners {
                 "salary:" + e.incomeSourceId() + ":" + YearMonth.from(e.dueDate()));
     }
 
-    private void add(UUID userId, NotificationType type, String title, String body, String link, String dedupeKey) {
-        store.insertIfAbsent(new NotificationStore.Notification(UUID.randomUUID(), userId, type, title,
-                body.length() > 400 ? body.substring(0, 400) : body, link, null, clock.instant()), dedupeKey);
+    @EventListener
+    void on(BillDue e) {
+        add(e.userId(), NotificationType.BILL_DUE, e.name() + " is due",
+                e.name() + " (" + e.amount() + ") is due " + e.dueDate() + ". Confirm it when you pay.", "/",
+                "bill:" + e.dueId());
+    }
+
+    /** Stores the notification once per dedupe key; a new one is also sent as push after commit. */
+    boolean add(UUID userId, NotificationType type, String title, String body, String link, String dedupeKey) {
+        String text = body.length() > 400 ? body.substring(0, 400) : body;
+        NotificationStore.Notification n = new NotificationStore.Notification(UUID.randomUUID(), userId, type, title,
+                text, link, null, clock.instant());
+        boolean added = store.insertIfAbsent(n, dedupeKey);
+        if (added) {
+            events.publishEvent(new NotificationCreated(n.id(), userId, type, title, text, link));
+        }
+        return added;
     }
 }

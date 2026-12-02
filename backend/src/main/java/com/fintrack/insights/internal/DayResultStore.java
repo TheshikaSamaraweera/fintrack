@@ -54,4 +54,18 @@ class DayResultStore {
                 where user_id = ? and account_id = ? and business_date between ? and ?
                 """, java.math.BigDecimal.class, userId, accountId, Date.valueOf(from), Date.valueOf(to)));
     }
+
+    /** Every closed day of every account of the user, oldest first, by account (for streaks). */
+    java.util.Map<UUID, List<DayResult>> allByAccount(UUID userId) {
+        java.util.Map<UUID, List<DayResult>> out = new java.util.HashMap<>();
+        jdbc.query("""
+                select account_id, business_date, limit_amount, spent, result, status from day_result
+                where user_id = ? order by account_id, business_date
+                """, rs -> {
+            out.computeIfAbsent(rs.getObject(1, UUID.class), k -> new java.util.ArrayList<>()).add(new DayResult(
+                    rs.getDate(2).toLocalDate(), Money.of(rs.getBigDecimal(3)), Money.of(rs.getBigDecimal(4)),
+                    Money.of(rs.getBigDecimal(5)), DayStatus.valueOf(rs.getString(6))));
+        }, userId);
+        return out;
+    }
 }

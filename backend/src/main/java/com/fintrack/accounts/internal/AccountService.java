@@ -2,6 +2,7 @@ package com.fintrack.accounts.internal;
 
 import com.fintrack.accounts.AccountInfo;
 import com.fintrack.accounts.AccountType;
+import com.fintrack.accounts.FixedDeposit;
 import com.fintrack.accounts.AccountsApi;
 import com.fintrack.accounts.DailyLimits;
 import com.fintrack.accounts.GoalDirectory;
@@ -43,8 +44,9 @@ class AccountService implements AccountsApi {
         this.clock = clock;
     }
 
+    /** {@code fd} is required for FIXED_DEPOSIT accounts and must be null for the others. */
     record AccountValues(String name, AccountType type, String color, String icon, Integer sortOrder,
-                         LeftoverPolicy leftoverPolicy, UUID leftoverTargetId) {
+                         LeftoverPolicy leftoverPolicy, UUID leftoverTargetId, FixedDeposit fd) {
     }
 
     @Override
@@ -73,6 +75,19 @@ class AccountService implements AccountsApi {
         return new DailyLimits(store.limitRules(accountId));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<FixedDeposit> fixedDeposit(UUID userId, UUID accountId) {
+        require(userId, accountId);
+        return store.fixedDeposit(accountId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Map<UUID, FixedDeposit> fixedDeposits(UUID userId) {
+        return store.fixedDeposits(userId);
+    }
+
     AccountInfo require(UUID userId, UUID accountId) {
         return store.find(userId, accountId).orElseThrow(() -> ApiException.notFound("Account not found"));
     }
@@ -86,6 +101,7 @@ class AccountService implements AccountsApi {
                 v.sortOrder() != null ? v.sortOrder() : store.nextSortOrder(userId),
                 v.leftoverPolicy(), v.leftoverTargetId(), false, clock.instant());
         store.insert(account);
+        store.saveFixedDeposit(id, v.fd());
         return account;
     }
 
@@ -101,6 +117,7 @@ class AccountService implements AccountsApi {
                 v.sortOrder() != null ? v.sortOrder() : current.sortOrder(), v.leftoverPolicy(),
                 v.leftoverTargetId(), false, current.createdAt());
         store.update(updated);
+        store.saveFixedDeposit(accountId, v.fd());
         return updated;
     }
 
@@ -169,6 +186,11 @@ class AccountService implements AccountsApi {
             }
         } else if (v.leftoverTargetId() != null) {
             errors.reject("leftoverTargetId", "Only used with SWEEP_TO_ACCOUNT or SWEEP_TO_GOAL");
+        }
+        if (v.type() == AccountType.FIXED_DEPOSIT && v.fd() == null) {
+            errors.reject("fd", "Enter the deposit's principal, rate and dates");
+        } else if (v.type() != AccountType.FIXED_DEPOSIT && v.type() != null && v.fd() != null) {
+            errors.reject("fd", "Only fixed deposit accounts have deposit terms");
         }
         errors.throwIfInvalid();
     }

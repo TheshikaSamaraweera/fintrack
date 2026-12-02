@@ -7,6 +7,10 @@ app:
     rate-limit-per-minute: ${AUTH_RATE_LIMIT:300}
   jobs:
     token: ${JOB_TOKEN:local-dev-job-token}
+  # A local-only key pair (public in the repo, like the secrets above). Chrome allows push on localhost.
+  push:
+    vapid-public-key: ${VAPID_PUBLIC_KEY:BImnxUfrWwGWVvQSifXWBmC5TaWno1T9h6fkoa4g0kDoSsMLkfGTqKDnZwkiUDnd5c2LiyAfOzMLmfd56Bfkoz0}
+    vapid-private-key: ${VAPID_PRIVATE_KEY:l5ELtrJdmsCOF5U-1TITU9eKZO_XgYefUkFLtgI9NRY}
   # Demo user with 60 days of history (SPEC §12), created on startup if missing. Local only.
   demo:
     enabled: ${DEMO_ENABLED:true}

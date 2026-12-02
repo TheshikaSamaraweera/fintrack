@@ -9,6 +9,8 @@ import com.fintrack.insights.AnomalyRules;
 import com.fintrack.insights.DayResult;
 import com.fintrack.insights.DayStatus;
 import com.fintrack.insights.Runway;
+import com.fintrack.insights.Streak;
+import com.fintrack.transactions.RecurringBillsApi;
 import com.fintrack.ledger.JournalType;
 import com.fintrack.ledger.LedgerAccountRef;
 import com.fintrack.ledger.LedgerService;
@@ -43,9 +45,11 @@ class InsightsController {
     private final ExpenseQueries expenses;
     private final DayResultStore results;
     private final ProfileApi profiles;
+    private final RecurringBillsApi bills;
 
     InsightsController(AccountsApi accounts, PeriodApi periods, LedgerService ledger, ExpenseQueries expenses,
-                       DayResultStore results, ProfileApi profiles) {
+                       DayResultStore results, ProfileApi profiles, RecurringBillsApi bills) {
+        this.bills = bills;
         this.accounts = accounts;
         this.periods = periods;
         this.ledger = ledger;
@@ -67,9 +71,16 @@ class InsightsController {
     }
 
     /** Account header values (SPEC §4.8). {@code learning} is null for accounts without daily limits. */
+    /**
+     * Account header values (SPEC §4.8). {@code streak} is null for accounts without daily limits;
+     * {@code reservedForBills} is what this month's unconfirmed recurring bills will take (SPEC §4.14).
+     */
     record AccountOverview(UUID accountId, String yearMonth, Money openingAmount, Money spentThisPeriod, Money balance,
                            long daysLeft, Today today, Money netSavedThisPeriod, Money safeToSpendPerDay,
-                           RunwayWarning runway, Learning learning) {
+                           RunwayWarning runway, Learning learning, Streak streak, Money reservedForBills) {
+    }
+
+    record AccountStreak(UUID accountId, int current, int best, LocalDate currentSince, LocalDate brokenOn) {
     }
 
     record CategoryBreakdown(String month, UUID accountId, Money total, List<CategoryTotal> categories) {
@@ -103,7 +114,22 @@ class InsightsController {
         return new AccountOverview(id, period.yearMonth().toString(), carried.plus(allocated),
                 expenses.totalSpent(userId, id, period.start(), period.end()), balance, daysLeft, todayValues,
                 results.netResult(userId, id, period.start(), today.minusDays(1)),
-                Runway.safeToSpendPerDay(balance, daysLeft), runway, learning(userId, account, today));
+                Runway.safeToSpendPerDay(balance, daysLeft), runway, learning(userId, account, today),
+                account.type().supportsDailyLimit()
+                        ? Streak.of(results.list(userId, id, LocalDate.of(2000, 1, 1), today)) : null,
+                bills.reservedThisMonth(userId, id, period.yearMonth()));
+    }
+
+    /** Streaks of every active spending/family account (SPEC §4.13), for the account cards. */
+    @GetMapping("/api/v1/streaks")
+    @Transactional(readOnly = true)
+    List<AccountStreak> streaks() {
+        UUID userId = CurrentUser.require();
+        Map<UUID, List<DayResult>> all = results.allByAccount(userId);
+        return accounts.list(userId, false).stream().filter(a -> a.type().supportsDailyLimit()).map(a -> {
+            Streak s = Streak.of(all.getOrDefault(a.id(), List.of()));
+            return new AccountStreak(a.id(), s.current(), s.best(), s.currentSince(), s.brokenOn());
+        }).toList();
     }
 
     private Learning learning(UUID userId, AccountInfo account, LocalDate today) {
