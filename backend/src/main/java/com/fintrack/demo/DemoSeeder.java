@@ -135,10 +135,11 @@ public class DemoSeeder {
                 "lines", List.of(line("ACCOUNT", daily, "75000.00"), line("ACCOUNT", family, "60000.00"),
                         line("ACCOUNT", savings, "20000.00"), line("GOAL", goal, "10000.00")))).get("id").asText();
         String electricity = bill(api, "Electricity", family, categories.get("Bills & Utilities"), "9000.00", 5);
-        // Left unanswered, so the latest one is waiting on Home (earlier months end up missed).
+        // Left unanswered, so this month's is waiting on Home (earlier months end up missed).
         LocalDate today = LocalDate.ofInstant(clock.instant(), ZONE).plusDays(DAYS);
+        // Due yesterday, or today on the 1st, so it's always this month's (a past month's would be missed).
         bill(api, "Internet", daily, categories.get("Bills & Utilities"), "2990.00",
-                Math.min(today.minusDays(2).getDayOfMonth(), 28));
+                today.getDayOfMonth() == 1 ? 1 : today.minusDays(1).getDayOfMonth());
         api.send(HttpMethod.POST, "/api/v1/accounts", Map.of("name", "BOC fixed deposit", "type", "FIXED_DEPOSIT",
                 "color", "#b45309", "icon", "lock", "leftoverPolicy", "CARRY_FORWARD", "fd", Map.of(
                         "principal", "250000.00", "ratePct", "9.25", "startDate", today.minusYears(1).plusDays(5)
