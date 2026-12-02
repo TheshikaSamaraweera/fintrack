@@ -111,7 +111,17 @@ class DemoDatasetTest {
         assertThat(historyTypes).contains("ALLOCATION", "GOAL_CONTRIBUTION");
 
         List<String> notificationTypes = fetch(bearer, "/api/v1/notifications?limit=100").read("$.items[*].type");
-        assertThat(notificationTypes).contains("ANOMALY", "WEEKLY_SUMMARY", "MONTHLY_SUMMARY", "GOAL_MILESTONE");
+        assertThat(notificationTypes).contains("ANOMALY", "WEEKLY_SUMMARY", "MONTHLY_SUMMARY", "GOAL_MILESTONE",
+                "BILL_DUE", "FD_MATURITY");
+
+        // Phase 3: bills confirmed through the API, one waiting, a template, a fixed deposit near maturity.
+        List<String> confirmed = fetch(bearer, "/api/v1/recurring-dues?status=CONFIRMED").read("$[*].name");
+        assertThat(confirmed).containsOnly("Electricity").hasSizeGreaterThanOrEqualTo(2);
+        assertThat((List<String>) fetch(bearer, "/api/v1/recurring-dues").read("$[*].name")).containsExactly("Internet");
+        assertThat((List<?>) fetch(bearer, "/api/v1/allocation-templates").read("$")).hasSize(1);
+        List<Integer> daysToMaturity = fetch(bearer, "/api/v1/accounts").read("$[?(@.type == 'FIXED_DEPOSIT')].fd.daysToMaturity");
+        assertThat(daysToMaturity).containsExactly(5);
+        assertThat((List<?>) fetch(bearer, "/api/v1/streaks").read("$")).hasSize(2);
     }
 
     private String login(String email) throws Exception {

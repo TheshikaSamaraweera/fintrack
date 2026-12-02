@@ -27,6 +27,7 @@ import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
@@ -108,8 +109,8 @@ public class DemoSeeder {
         return new Result(email, first, last, expenses, true);
     }
 
-    private record Ids(String daily, String family, String savings, String goal, String salary,
-                       Map<String, String> categories) {
+    private record Ids(String daily, String family, String savings, String goal, String salary, String template,
+                       String electricity, Map<String, String> categories) {
     }
 
     private Ids setUp(Client api) {
@@ -130,7 +131,28 @@ public class DemoSeeder {
         for (JsonNode c : api.send(HttpMethod.GET, "/api/v1/categories", null)) {
             categories.put(c.get("name").asText(), c.get("id").asText());
         }
-        return new Ids(daily, family, savings, goal, salary, categories);
+        String template = api.send(HttpMethod.POST, "/api/v1/allocation-templates", Map.of("name", "Usual split",
+                "lines", List.of(line("ACCOUNT", daily, "75000.00"), line("ACCOUNT", family, "60000.00"),
+                        line("ACCOUNT", savings, "20000.00"), line("GOAL", goal, "10000.00")))).get("id").asText();
+        String electricity = bill(api, "Electricity", family, categories.get("Bills & Utilities"), "9000.00", 5);
+        // Left unanswered, so the latest one is waiting on Home (earlier months end up missed).
+        LocalDate today = LocalDate.ofInstant(clock.instant(), ZONE).plusDays(DAYS);
+        bill(api, "Internet", daily, categories.get("Bills & Utilities"), "2990.00",
+                Math.min(today.minusDays(2).getDayOfMonth(), 28));
+        api.send(HttpMethod.POST, "/api/v1/accounts", Map.of("name", "BOC fixed deposit", "type", "FIXED_DEPOSIT",
+                "color", "#b45309", "icon", "lock", "leftoverPolicy", "CARRY_FORWARD", "fd", Map.of(
+                        "principal", "250000.00", "ratePct", "9.25", "startDate", today.minusYears(1).plusDays(5)
+                                .toString(), "maturityDate", today.plusDays(5).toString(), "autoRenew", false)));
+        return new Ids(daily, family, savings, goal, salary, template, electricity, categories);
+    }
+
+    private static Map<String, String> line(String type, String id, String amount) {
+        return Map.of("toType", type, "toId", id, "amount", amount);
+    }
+
+    private static String bill(Client api, String name, String account, String category, String amount, int day) {
+        return api.send(HttpMethod.POST, "/api/v1/recurring-expenses", Map.of("name", name, "accountId", account,
+                "categoryId", category, "amount", amount, "dayOfMonth", day)).get("id").asText();
     }
 
     private static String account(Client api, String name, String type, String color, String icon) {
@@ -144,10 +166,13 @@ public class DemoSeeder {
             api.send(HttpMethod.POST, "/api/v1/incomes", Map.of("incomeSourceId", ids.salary(), "amount", "180000.00"));
         }
         if (day.equals(first) || day.getDayOfMonth() == 1) {
-            allocate(api, "ACCOUNT", ids.daily(), "75000.00");
-            allocate(api, "ACCOUNT", ids.family(), "60000.00");
-            allocate(api, "ACCOUNT", ids.savings(), "20000.00");
-            allocate(api, "GOAL", ids.goal(), "10000.00");
+            api.send(HttpMethod.POST, "/api/v1/allocation-templates/" + ids.template() + "/apply", Map.of());
+        }
+        // The electricity bill is confirmed the morning it's due.
+        for (JsonNode due : api.send(HttpMethod.GET, "/api/v1/recurring-dues", null)) {
+            if (due.get("recurringId").asText().equals(ids.electricity())) {
+                api.send(HttpMethod.POST, "/api/v1/recurring-dues/" + due.get("id").asText() + "/confirm", Map.of());
+            }
         }
         // On Sundays accept the saved-money prompts still open for the daily account; leave the family ones.
         if (day.getDayOfWeek() == DayOfWeek.SUNDAY) {
@@ -158,10 +183,6 @@ public class DemoSeeder {
                 }
             }
         }
-    }
-
-    private static void allocate(Client api, String type, String id, String amount) {
-        api.send(HttpMethod.POST, "/api/v1/allocations", Map.of("toType", type, "toId", id, "amount", amount));
     }
 
     /**
@@ -193,7 +214,7 @@ public class DemoSeeder {
         int groceries = day.getDayOfWeek() == DayOfWeek.SUNDAY ? between(random, 3000, 4000) : between(random, 700, 1500);
         count += expense(api, ids, ids.family(), "Groceries", groceries, false);
         if (day.getDayOfMonth() == 5) {
-            count += expense(api, ids, ids.family(), "Bills & Utilities", 9000, true);
+            count++; // the electricity bill, confirmed in the morning
         }
         return count;
     }
