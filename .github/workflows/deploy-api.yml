@@ -58,6 +58,8 @@ jobs:
             -e DATABASE_USERNAME=fintrack -e DATABASE_PASSWORD=fintrack \
             -e JWT_SECRET=ci-smoke-secret-ci-smoke-secret-0123456789 \
             -e JOB_TOKEN=ci-job-token \
+            -e VAPID_PUBLIC_KEY=BKH6JnswP4b7PF3NmYu1bektaV635FeaiThF1adIwl1ZY39UBtjS0Z9bXKAuTS2rv0jGzCFM7efUchgLrDX80vM \
+            -e VAPID_PRIVATE_KEY=w-geFFSjKH05miwYCqlvtJS96HhO5lR3H1yUlMh_QIE \
             ${{ steps.img.outputs.name }}:${{ github.sha }}
           for i in $(seq 1 30); do curl -sf localhost:8080/actuator/health/liveness && break; sleep 1; done
           curl -sf localhost:8080/api/v1/ping
@@ -104,6 +106,27 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8080/api/v1/periods/$(date -u +%Y-%m)/close -H "$AUTH")" = "404"
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/v3/api-docs)" != "200"
           curl -sf -X POST localhost:8080/internal/jobs/tick -H 'X-Job-Token: ci-job-token'
+          # Phase 3: templates, bills, fixed deposits, streaks, CSV export, Web Push.
+          curl -sf -X POST localhost:8080/api/v1/incomes -H "$AUTH" -H "$JSON" -d "{\"incomeSourceId\":\"$SRC\",\"amount\":\"10.00\"}"
+          TPL=$(curl -sf -X POST localhost:8080/api/v1/allocation-templates -H "$AUTH" -H "$JSON" \
+            -d "{\"name\":\"Split\",\"lines\":[{\"toType\":\"ACCOUNT\",\"toId\":\"$ACC\",\"amount\":\"1.00\"}]}" | jq -r .id)
+          curl -sf -X POST localhost:8080/api/v1/allocation-templates/$TPL/apply -H "$AUTH" -H "$JSON" -H 'Idempotency-Key: smoke-4' -d '{}' \
+            | jq -e '.movements | length == 1'
+          curl -sf -X POST localhost:8080/api/v1/recurring-expenses -H "$AUTH" -H "$JSON" \
+            -d "{\"name\":\"Rent\",\"accountId\":\"$ACC\",\"categoryId\":\"$CAT\",\"amount\":\"10.00\",\"dayOfMonth\":31}" | jq -e '.nextDueDate != null'
+          curl -sf localhost:8080/api/v1/recurring-dues -H "$AUTH" | jq -e 'type == "array"'
+          test "$(curl -sf -X POST localhost:8080/api/v1/accounts -H "$AUTH" -H "$JSON" \
+            -d '{"name":"FD","type":"FIXED_DEPOSIT","color":"#0f766e","icon":"lock","fd":{"principal":"100000.00","ratePct":"10.00","startDate":"2026-01-01","maturityDate":"2027-01-01","autoRenew":false}}' \
+            | jq -r .fd.expectedInterest)" = "10000.00"
+          curl -sf localhost:8080/api/v1/streaks -H "$AUTH" | jq -e 'length == 1'
+          curl -sf "localhost:8080/api/v1/export/transactions.csv?from=$(date -u +%Y-%m-01)&to=$(date -u +%Y-%m-%d)" -H "$AUTH" \
+            | grep -q 'date,time,account,category,amount,note,excluded_from_limit,id'
+          # The VAPID self-check ran at startup; now encrypt and sign for a (fake) FCM subscription in the native image.
+          curl -sf localhost:8080/api/v1/push/config -H "$AUTH" | jq -e '.enabled == true'
+          curl -sf -X POST localhost:8080/api/v1/push-subscriptions -H "$AUTH" -H "$JSON" \
+            -d '{"endpoint":"https://fcm.googleapis.com/fcm/send/ci-smoke","keys":{"p256dh":"BKH6JnswP4b7PF3NmYu1bektaV635FeaiThF1adIwl1ZY39UBtjS0Z9bXKAuTS2rv0jGzCFM7efUchgLrDX80vM","auth":"AAAAAAAAAAAAAAAAAAAAAA"}}'
+          curl -sf -X POST localhost:8080/api/v1/push/test -H "$AUTH" | jq -e 'has("sent")'
+          docker logs api 2>&1 | grep -q 'Push to one subscription failed' && { docker logs api; exit 1; } || true
           docker logs api 2>&1 | grep -q '"log.level":"ERROR"' && { docker logs api; exit 1; } || true
           echo; docker stats --no-stream api
       - name: API logs on failure
