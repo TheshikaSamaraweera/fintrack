@@ -14,7 +14,7 @@ overspend alerts, and savings goals. Mobile-first PWA + REST API, hosted for $0/
 | `ml-batch/` | Plain-JVM CLI for nightly ML jobs (Phase 4), run by GitHub Actions |
 | `.github/workflows/` | `ci.yml`, `deploy-api.yml`, `backup.yml` |
 
-**Status:** Phase 2 (insights & goals) — goals with contributions, milestones and projections, sweep-to-goal, weekly/monthly summaries, calendar heatmap, rule-based overspend alerts, in-app notifications, local demo data. Phases 0 (foundation) and 1 (MVP core) done.
+**Status:** Phase 3 (habits & reliability) — recurring bills, allocation templates, fixed deposits with maturity reminders, streaks, Web Push with an evening reminder, offline quick-add that syncs without duplicates, CSV export and a printable monthly report. Phases 0–2 (foundation, MVP core, insights & goals) done.
 
 ---
 
@@ -91,7 +91,17 @@ Free-tier limits change. Re-check each provider's current free plan before relyi
    | `DATABASE_URL` / `DATABASE_USERNAME` / `DATABASE_PASSWORD` | from Neon (step 2) |
    | `JWT_SECRET` | random, ≥ 32 bytes: `openssl rand -base64 48` |
    | `JOB_TOKEN` | random: `openssl rand -hex 32` |
-   | `APP_BASE_URL` | your Vercel URL (used from Phase 3) |
+   | `APP_BASE_URL` | your Vercel URL (the contact push services see) |
+   | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Web Push keys, see below (optional: without them push is off) |
+
+   Generate the VAPID pair once (base64url, public = 65-byte point, private = 32-byte scalar):
+   ```
+   openssl ecparam -name prime256v1 -genkey -noout -out vapid.pem
+   openssl ec -in vapid.pem -pubout -outform DER | tail -c 65 | base64 -w0 | tr '+/' '-_' | tr -d '='; echo   # public
+   openssl ec -in vapid.pem -outform DER | tail -c +8 | head -c 32 | base64 -w0 | tr '+/' '-_' | tr -d '='; echo  # private
+   rm vapid.pem
+   ```
+   The API checks the pair at startup and refuses to start if it doesn't match.
 
 4. Deploy, then open `https://<service>.koyeb.app/api/v1/ping`. It should return `{"status":"ok",…}`.
 5. For automatic redeploys, add these to GitHub → Settings → Secrets and variables → Actions:
@@ -109,13 +119,19 @@ Free-tier limits change. Re-check each provider's current free plan before relyi
 The `/api/*` rewrite makes the API same-origin. That is why the `SameSite=Strict` refresh cookie
 works and no CORS configuration is needed.
 
+### Push on your phone
+Open Settings → Notifications → **Turn on here**, allow notifications, then **Send a test**.
+On Android this works in Chrome and in the installed app. On iPhone/iPad (iOS 16.4+) add the app to the
+Home Screen first and turn push on from the installed app.
+
 ### 5. cron-job.org (hourly tick)
 Create a job:
 - URL: `https://<service>.koyeb.app/internal/jobs/tick`, method **POST**
 - Header: `X-Job-Token: <JOB_TOKEN>`
 - Schedule: every hour
 
-It wakes the API and runs due day/week/month closes for every user. Missed ticks are harmless:
+It wakes the API and runs due day/week/month closes, due bills and reminders (evening, salary, FD maturity)
+for every user, so time-based notifications arrive within the hour. Missed ticks are harmless:
 each request also runs a lazy catch-up for its user, and every job is idempotent.
 
 ### 6. Backups (optional, recommended)

@@ -68,6 +68,7 @@ Delivered as a **mobile-first PWA** backed by a REST API.
 - Fields: name, type (`SPENDING`, `FAMILY`, `SAVINGS`, `FIXED_DEPOSIT`), color, icon, sort order, leftover policy (§4.9), archived flag.
 - `SPENDING` and `FAMILY` support daily limits and anomaly tracking.
 - `FIXED_DEPOSIT` extra fields: principal, interest rate (% p.a.), start date, maturity date, auto-renew flag. Phase 3.
+- *Clarified in Phase 3:* fixed deposit terms are required (`fd {principal, ratePct, startDate, maturityDate, autoRenew}`) for `FIXED_DEPOSIT` accounts and rejected for other types; maturity must be after the start; the rate is 0–100 with at most 2 decimals. Accounts return `fd` with display-only figures: `termDays`, `expectedInterest` (simple interest, actual/365, half-even to cents), `maturityValue`, `daysToMaturity` (never negative). Nothing posts automatically at maturity, whatever `autoRenew` says; the user records interest or moves the money. The "FD maturity in 7 days" notification fires once per account and maturity date, from 7 days before until the maturity day.
 - **Create / edit**: name, color, icon, type (type is editable only if the account has no postings).
 - **Delete**: if the account has no postings → hard delete. Otherwise → archive, which is allowed only when balance is zero (`409 ACCOUNT_NOT_EMPTY` otherwise; the UI offers "transfer remaining balance first").
 - **Transfer** between accounts, or account ↔ main pool, at any time (journal type `TRANSFER`).
@@ -78,6 +79,7 @@ Delivered as a **mobile-first PWA** backed by a REST API.
 - Allocate from the main pool to an account or goal for the current period. Journal `MAIN_POOL → ACCOUNT`.
 - Allocation cannot exceed the main pool balance (`422 INSUFFICIENT_POOL`).
 - **Allocation templates** (Phase 3): a saved set of `{account, amount}` the user can apply in one tap after income is recorded.
+- *Clarified in Phase 3:* `GET/POST /allocation-templates`, `PUT/DELETE /allocation-templates/{id}` with `{name, lines: [{toType: ACCOUNT|GOAL, toId, amount}]}` (1–20 lines, each target once, names unique per user, at most 20 templates). `POST /allocation-templates/{id}/apply {amounts?}` posts one `ALLOCATION` per line in one transaction: all or nothing. `amounts` (one per line, `"0"` skips a line) overrides the saved amounts once. A total above the pool is `422 INSUFFICIENT_POOL`; a line whose account was archived or goal closed is `400` naming `lines[i].toId`. One `Idempotency-Key` covers the whole apply (each line uses a key derived from it), so a retry replays every line and the same key with other amounts is `409 DUPLICATE_REQUEST`.
 - *Clarified in Phase 1:* allocating to a goal (`toType: GOAL`) arrives with goals in Phase 2; Phase 1 returns `400` for it.
 
 
@@ -209,11 +211,17 @@ Computed at day close for `SPENDING` and `FAMILY` accounts.
 
 ### 4.13 Streaks (Phase 3)
 - Per account: consecutive days with result ≥ 0. Track current and best streak. Breaking a streak shows a neutral message, never a punishing one.
+- *Clarified in Phase 3:* only closed days count (today is live). A day with no limit has no result, so it neither extends nor breaks a streak. Streaks are derived from `day_result` on read (no `streak` table), so an edit to a past day updates them at once. `GET /accounts/{id}/overview` adds `streak {current, best, currentSince, brokenOn}` (null for accounts without daily limits) and `GET /streaks` lists every active spending/family account. After a break the UI says "New streak starts today".
 
 ### 4.14 Recurring expenses (Phase 3)
 - Rent, EMI, subscriptions: amount, account, category, day of month, active flag.
 - On the due day, create a pending confirmation (not auto-posted). Confirmed recurring expenses are marked excluded-from-daily-limit.
 - Account header shows "Reserved for upcoming bills this month."
+- *Clarified in Phase 3:*
+  - `GET/POST /recurring-expenses`, `PUT/DELETE /recurring-expenses/{id}` with `{name, accountId, categoryId, amount, dayOfMonth 1–31, active}`. Day 29–31 falls on the last day of shorter months. A bill created after this month's due day starts next month (`nextDueDate`). At most 50 bills.
+  - The job runner (tick and lazy catch-up) creates a `PENDING` due once per bill and due date, for the current month only, skipping paused bills and archived accounts, and notifies `BILL_DUE`.
+  - `GET /recurring-dues?status=PENDING|CONFIRMED|SKIPPED|MISSED|ALL` (default `PENDING`). `POST /recurring-dues/{id}/confirm {amount?}` (with `Idempotency-Key`) records an expense with the bill's account, category and name as note, excluded from the daily limit, dated on the due date (now if it is today); it returns that expense. Confirming again returns the same expense. `POST /recurring-dues/{id}/skip`. Acting on a skipped or missed due is `409 DUE_NOT_PENDING`. Month close marks the month's unanswered dues `MISSED`.
+  - `reservedForBills` on the overview is the sum of active bills due this month that aren't confirmed, skipped or missed yet. It is information only: it doesn't change the balance, runway or safe-to-spend.
 
 ### 4.15 Notifications
 - Phase 2: in-app notification center (list with unread count).
@@ -221,14 +229,21 @@ Computed at day close for `SPENDING` and `FAMILY` accounts.
 - Time-based notifications are sent by the hourly job tick (§7.3), so they arrive within the hour after their scheduled time; reminder times are chosen in whole hours.
 - Types: evening log reminder (configurable hour), 80% of daily limit reached, daily limit exceeded, weekly summary ready, monthly summary ready, anomaly alert, goal milestone, salary-expected reminder, FD maturity in 7 days.
 - *Clarified in Phase 2:* in-app types are `LIMIT_NEAR` (today's limit spend ≥ 80%), `LIMIT_EXCEEDED` (> 100%), `WEEKLY_SUMMARY`, `MONTHLY_SUMMARY`, `ANOMALY`, `GOAL_MILESTONE`, `SALARY_EXPECTED`. Each has a de-duplication key (e.g. per account and day for limits), so it appears once. The salary reminder fires from the job runner (tick or lazy catch-up) on or after a monthly source's day (clamped to the month length) when nothing from that source was recorded that month, once per source and month; sources created after that day wait for next month. The evening log reminder and notification preferences move to Phase 3 with Web Push. `GET /notifications` returns `{items, unreadCount, nextCursor}`, newest first.
+- *Clarified in Phase 3:*
+  - New types `EVENING_REMINDER`, `BILL_DUE`, `FD_MATURITY`. Every notification is in-app; push is sent for the types in the user's settings.
+  - Evening reminder: once per day, at or after the chosen local hour (default 20:00, can be off), only if no expense was logged that day and the user has an account. It links to `/?add=1`, which opens quick-add.
+  - Web Push: `GET /push/config {enabled, publicKey}`, `POST /push-subscriptions` (the browser's `PushSubscription.toJSON()`), `DELETE /push-subscriptions {endpoint}`, `POST /push/test`. Endpoints must be HTTPS on a known push service (FCM, Mozilla, Apple, Windows); others are `400`. One row per endpoint (re-subscribing replaces it), at most 10 devices per user. Push is sent after the transaction commits; `404`/`410` from the push service deletes the subscription; a failed push never fails the action. No VAPID keys = push off, in-app unaffected.
+  - `GET/PUT /notification-settings {eveningHour: 0–23|null, pushTypes: [...]}`; the response adds `devices`.
 
 ### 4.16 Export (Phase 3)
 - CSV export of transactions for a date range.
 - Monthly report as PDF: a print-optimized monthly report page (`@media print` styles) that the user saves with the browser's "Save as PDF". No server-side PDF library (keeps the native image small and the free instance's CPU free).
+- *Clarified in Phase 3:* `GET /export/transactions.csv?from&to` (1–366 days) exports expenses (the "transactions" of §4.7): `date,time,account,category,amount,note,excluded_from_limit,id`, oldest first, in the user's time zone, UTF-8 with BOM. Edited expenses appear once in their latest form; deleted ones are left out. Text cells starting with `= + - @`, tab or CR get a leading `'` (CSV injection). The monthly report is the PWA page `/reports/{yyyy-mm}`; `GET /export/monthly-report.pdf` is dropped.
 
 ### 4.17 Settings
 Profile fields, categories (CRUD, with archive instead of delete if used), leftover policies, notification preferences, evening reminder time, anomaly sensitivity (Low/Normal/High → multiplier 4/3/2.5), data export, delete account (hard delete of all user data after password confirmation).
 *Clarified in Phase 2:* `anomalySensitivity` is a profile field (`LOW`/`NORMAL`/`HIGH`, default `NORMAL`); omitting it on `PUT /profile` keeps the current value.
+*Clarified in Phase 3:* notification preferences and the evening reminder hour live in `/notification-settings` (above), not in the profile.
 
 ### 4.18 Default categories (seeded per user, editable)
 Food, Groceries, Transport, Fuel, Bills & Utilities, Rent, Shopping, Health, Entertainment, Education, Family, Gifts, Personal Care, Travel, Other.
@@ -321,6 +336,12 @@ Stable error codes: `VALIDATION_FAILED`, `NOT_FOUND`, `PERIOD_CLOSED`, `INSUFFIC
 - `GET /insights/weekly?weekStart&accountId` → `{summary, closed, anomalies}`; `weekStart` is aligned to the user's week start (default: this week). `GET /insights/monthly?month` → `{summary, closed}`. `GET /insights/heatmap?month&accountId` (account required). `GET /insights/daily?date&accountId`. `GET /insights/anomalies?from&to&accountId` (default last 30 days, newest first). `POST /insights/anomalies/{id}/label {label: EXPECTED|ONE_TIME|null}`.
 - `GET /accounts/{id}/overview` adds `learning {days, required, ready}` for accounts that support daily limits.
 
+*Clarified in Phase 3:*
+- New endpoints: allocation templates (§4.6), recurring bills and dues (§4.14), `GET /streaks` (§4.13), push config/subscriptions/test and notification settings (§4.15), CSV export (§4.16). Accounts carry `fd` (§4.5); the overview adds `streak` and `reservedForBills`.
+- New error code `DUE_NOT_PENDING` (409).
+- Tables `fd_details`, `recurring_expense`, `recurring_due`, `allocation_template`, `allocation_template_line`, `push_subscription`, `notification_settings` (V11–V14). The planned `streak` table isn't needed: streaks are derived on read.
+- Time-based work in higher modules (due bills, evening and FD reminders) plugs into `JobRunner` through the `budgeting.DailyStep` port.
+
 Also public, outside `/api/v1`: `GET /api/v1/ping` (no DB), `GET /actuator/health/liveness` (no DB), `POST /internal/jobs/tick` (`X-Job-Token`). OpenAPI JSON at `/v3/api-docs` in non-prod profiles only.
 
 ---
@@ -394,6 +415,7 @@ Bottom nav: **Home · Accounts · (+) Add · Goals · Insights**. Settings via a
 - Skeleton loaders, optimistic UI for quick-add (rolled back on error).
 - Dark mode via `prefers-color-scheme`.
 - Installable PWA: manifest, icons, service worker caching app shell. Offline expense queue in IndexedDB is Phase 3 (sync with `Idempotency-Key`).
+- *Clarified in Phase 3:* quick-add works offline. An expense saved without a connection (or when the request can't get through) is stored in IndexedDB with its `Idempotency-Key` and the time it was added (a "now" expense gets that time as `occurredAt`, so it keeps its day). The queue is sent oldest first when the app starts, when the connection returns, when the app comes back to the foreground, and every 30 s while items wait; it stops at the first network/server error and retries later with the same keys. A `4xx` (e.g. `PERIOD_CLOSED` after a month close) moves the item to "needs attention", where the user can record it today (new key) or discard it. There is no service-worker Background Sync: the access token lives only in page memory, so syncing needs the app open. The service worker is now a custom worker (`src/sw.ts`, injectManifest) that keeps the app-shell precache and handles `push` and `notificationclick` (in-app links only).
 
 ---
 
