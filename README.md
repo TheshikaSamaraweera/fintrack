@@ -14,7 +14,7 @@ overspend alerts, and savings goals. Mobile-first PWA + REST API, hosted for $0/
 | `ml-batch/` | Plain-JVM CLI for nightly ML jobs (Phase 4), run by GitHub Actions |
 | `.github/workflows/` | `ci.yml`, `deploy-api.yml`, `backup.yml` |
 
-**Status:** Phase 3 (habits & reliability) — recurring bills, allocation templates, fixed deposits with maturity reminders, streaks, Web Push with an evening reminder, offline quick-add that syncs without duplicates, CSV export and a printable monthly report. Phases 0–2 (foundation, MVP core, insights & goals) done.
+**Status:** Phase 4 (ML) — a nightly GitHub Actions job (`/ml-batch`, Tribuo) learns each account's spending pattern, adds explained ML alerts next to the rule alerts, forecasts month-end spend, and learns category suggestions from your own notes; the API only reads the results. Phases 0–3 (foundation, MVP core, insights & goals, habits & reliability) done.
 
 ---
 
@@ -138,6 +138,21 @@ each request also runs a lazy catch-up for its user, and every job is idempotent
 GitHub secrets `BACKUP_DATABASE_URL` (the Neon `postgresql://…` URI) and `BACKUP_PASSPHRASE`, plus
 repository variable `BACKUPS_ENABLED=true`. `backup.yml` then makes a weekly encrypted dump,
 kept as a 14-day workflow artifact. This is in addition to Neon's own restore window.
+
+### 7. Nightly ML job (optional)
+`ml-nightly.yml` runs `/ml-batch` every day at 01:30 UTC (07:00 in Colombo), in a few minutes.
+1. After the API has started once (so migration V15 exists), create the job's own limited role, with a
+   password of your own: `psql "<Neon postgresql:// URI>" -v ml_password="'<password>'" -f docs/ml-batch-role.sql`.
+   It can read spending data and write only the ML tables.
+2. GitHub secrets: `ML_DATABASE_URL` (`jdbc:postgresql://<host>/<db>?sslmode=require`),
+   `ML_DATABASE_USERNAME=fintrack_ml`, `ML_DATABASE_PASSWORD`; repository variable `ML_ENABLED=true`.
+3. Run it once by hand (Actions → ML nightly → Run workflow). To get ML alerts for the past weeks too, run
+   `java -jar target/ml-batch.jar score-anomaly --days=30` once locally with the same settings. Each job's result and quality figures are in
+   `select job, status, metrics from ml_run order by started_at desc;`.
+
+Forecasts need 14 days of spending on an account; ML alerts need 90. Locally:
+`cd ml-batch && ./mvnw package && ML_DATABASE_URL=jdbc:postgresql://localhost:5433/fintrack ML_DATABASE_USERNAME=fintrack ML_DATABASE_PASSWORD=fintrack java -jar target/ml-batch.jar train`.
+Each run takes about 3–5 minutes: roughly 100–150 of the 2,000 free monthly Actions minutes of a private repository (public repositories are free).
 
 ### What to expect
 - **Cold starts:** after about an hour idle, Koyeb scales the API to zero. The next visit shows your cached

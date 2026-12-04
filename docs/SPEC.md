@@ -480,79 +480,9 @@ The free API instance (512 MB, fractional CPU, native image) must not train mode
 
 **Done when:** on the demo dataset, the nightly workflow runs green against Neon, ensemble alerts are a superset of rule alerts with explanations, forecasts appear in the account screen, and `ml_run.metrics` records forecast error and category accuracy.
 
-### Phase 5 — Family sharing (optional)
-Household entity, member invitations, shared FAMILY accounts with per-member attribution, role-based permissions.
-
----
-
-## 12. Seed / demo data
-Provide a `local`-profile seeder that creates a demo user with 60 days of realistic expenses (weekday/weekend patterns, a salary each month, two accounts with daily limits, one goal, and a few deliberate spikes) so summaries, heatmaps, and anomalies are testable immediately.
-*Clarified in Phase 2:* the seeder runs at startup with the `local` profile and `app.demo.enabled=true` (`DEMO_ENABLED`), creates `demo@fintrack.local` once, and builds the history by moving the local clock day by day and calling the HTTP API, so all closes, sweeps, alerts and snapshots come from the real code. `DemoDatasetTest` runs the same seeder as the Phase 2 acceptance test.
-
----
-
-## 13. Out of scope for v1
-Bank/SMS integration, multi-currency, investments tracking beyond FD, native mobile apps, social features.
-
----
-
-## 14. Free deployment & hosting
-
-Goal: run the whole system at $0/month for personal use. Free-tier terms change often, so the design stays portable (one Docker image + standard Postgres) and every limit below must be re-checked before go-live.
-
-### 14.1 Topology
-```
-Browser / installed PWA
-   │  https://<app>.vercel.app
-   ▼
-Vercel (Hobby) — static Vite build + PWA service worker
-   │  rewrite /api/*  →  https://<api>.koyeb.app/api/*
-   ▼
-Koyeb free instance — Spring Boot native image (Docker, from GHCR)
-   │  JDBC over TLS
-   ▼
-Neon free — PostgreSQL (scale to zero)
-   ▲
-   ├── cron-job.org — hourly POST /internal/jobs/tick (wakes API)
-   └── GitHub Actions — CI/CD + nightly /ml-batch run (direct DB connection)
-```
-
-### 14.2 Components
-| Concern | Service | Free-tier facts to design around |
-|---|---|---|
-| Frontend | **Vercel Hobby** | Static hosting, global CDN, auto-deploy from GitHub. Hobby is for personal, non-commercial use. |
-| API | **Koyeb free instance** (primary) | One free web service per org: 512 MB RAM, 0.1 vCPU, 2 GB disk; scales to zero after 1 hour without traffic. |
-| API fallback | **Render free web service** | Spins down after 15 min idle; wake-up takes about a minute; 750 instance hours/month. |
-| Database | **Neon Free** | 1 GB storage per project, 100 CU-hours compute per project per month, scales to zero when idle. Do **not** use Render's or Koyeb's free Postgres (time-limited/expiring). |
-| Container registry | GitHub Container Registry | Free for this use. |
-| CI/CD + ML batch | GitHub Actions | Unlimited minutes for public repos; a monthly minutes quota for private repos. |
-| External cron | cron-job.org | Free HTTP cron, hourly is enough. |
-| Web Push | VAPID (self-generated keys) | No third-party service needed. |
-| Errors/logs | Platform logs (Koyeb/Vercel) | Optional later: a free error-tracking tier. |
-
-Always-on alternative (no cold starts, more ops work): an Oracle Cloud Always Free Ampere VM running Docker Compose. Its free allowance was cut in 2026 to 2 OCPU / 12 GB, capacity is often unavailable, and idle instances can be reclaimed, so treat it as an optional later migration, not the default.
-
-### 14.3 Why these technical choices
-- **GraalVM native image:** a JVM Spring Boot app on 0.1 vCPU would take tens of seconds to start and use most of the 512 MB. A native image starts in about a second with a fraction of the memory, which makes scale-to-zero acceptable.
-- **No in-process schedulers:** the instance sleeps; see §7.3 (lazy catch-up + hourly tick + idempotent jobs).
-- **ML in GitHub Actions:** training needs CPU and memory the free instance doesn't have, and ML libraries complicate native images. The API only reads precomputed results (§11 Phase 4).
-- **Same-origin `/api` rewrite on Vercel:** keeps the refresh-token cookie first-party (SameSite=Strict works) and removes CORS.
-- **Neon budget:** the API must not query the database on health checks or wake-up pings. The hourly tick touches the DB briefly; Neon then scales back to zero. Expected usage for one user: a small fraction of 100 CU-hours and well under 50 MB of data per year.
-
-### 14.4 Configuration (environment variables)
-`SPRING_PROFILES_ACTIVE=prod`, `DATABASE_URL` (Neon **direct, non-pooled** connection in JDBC form, `jdbc:postgresql://HOST/DB?sslmode=require`. Flyway's session-level migration lock does not work through a transaction-mode pooler; see ADR 0002), `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `JWT_SECRET`, `JOB_TOKEN`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `APP_BASE_URL`. Secrets live in Koyeb/GitHub secret stores, never in the repo.
-
-Spring prod settings: Hikari `maximum-pool-size=3`, `minimum-idle=0`, `idle-timeout=60s`; Flyway runs on startup; actuator exposes only `health` (liveness, no DB indicator) and `info`.
-
-### 14.5 Pipelines (`.github/workflows/`)
-- `ci.yml` (every push/PR): backend `mvnw verify` with Testcontainers, frontend lint/test/build, `ml-batch` tests.
-- `deploy-api.yml` (push to `main`): build native image in Docker (multi-stage, GraalVM builder → distroless/minimal runtime) → push to GHCR → trigger Koyeb redeploy → smoke test `GET /actuator/health/liveness` and `GET /api/v1/ping`.
-- Frontend: Vercel's GitHub integration builds and deploys automatically; `vercel.json` holds the `/api/*` rewrite and SPA fallback.
-- `ml-nightly.yml` (cron, e.g. 01:30 UTC): build `/ml-batch`, run `train-category`, `train-anomaly`, `score-anomaly`, `forecast` against Neon using a dedicated DB role with access only to the tables it needs.
-- Database backups: `backup.yml` weekly `pg_dump` from Neon, encrypted with a passphrase secret, kept as a GitHub Actions artifact (short retention) — in addition to Neon's built-in restore window.
-
-### 14.6 Acceptance checks for the deployment
-- Fresh clone + documented env vars → deployed system in under an hour (README "Deploy for free" section).
-- After 2+ hours idle, opening the PWA shows cached data immediately, then fresh data once the API wakes, with no error screen.
-- Skipping cron for 3 days, then opening the app, produces the same day results as if every close had run on time.
-- Monthly Neon compute stays within the free allowance (check the Neon dashboard after the first month).
+*Clarified in Phase 4:*
+- **Forecast per day, not one row.** `forecast_day(account_id, business_date, expected_spend, model_version, computed_at)` holds the expected limit-counting spend for every day from today to month end (damped additive Holt-Winters, weekly season, smoothing picked from a small grid; needs 14 days of history). `GET /accounts/{id}/overview` adds `forecast {projectedSpend, projectedBalance, overspendBy|null, computedAt}`: spent this month + what is still expected today (forecast minus today's spend, not below zero) + the remaining days + bills still waiting this month; `projectedBalance` = balance minus that rest; `overspendBy` when it goes below zero. So a new expense moves the projection at once. `forecast` is null for accounts without limits, without rows for every remaining day, or when the rows are older than 3 days. Forecast error: fit without the last 7 days, mean absolute error on them, next to a same-weekday-last-week baseline (`ml_run.metrics.mae`, `naiveMae`).
+- **Anomaly model.** Per SPENDING/FAMILY account whose first limit-counting expense is at least 90 days back (and ≥ 30 expenses): Tribuo one-class SVM (RBF, ν = 0.05), features standardized with training statistics stored with the model (`ml_model`, protobuf bytes; no Java serialization). Training leaves out days labeled One-time, the first 7 days of history (incomplete rolling spend) and the last 7 days, so the days being scored are never learned as normal. Scoring covers the last 3 ended days in each user's time zone; an expense below the training scores' 2nd percentile flags its account/category/day. **The flag becomes an alert only with a plain-number explanation**: that day's category spend ≥ 1.5× the median of up to 8 previous same weekdays (≥ 3 needed, zeros included, One-time days skipped) and at least 10% of the daily limit above it. Wording matches rule alerts. ML alerts are DAY scope, `source = ML`, `model_version`; re-runs never duplicate them. `score-anomaly --days=N` (1–60) backfills more days, e.g. on the first run after enabling the job.
+- **Ensemble.** A RULE and an ML alert for the same account/category/scope/date are shown as one alert (`sources: ["RULE","ML"]`, the rule's id and message); every rule alert is always shown. Labeling either labels both rows. ML-only alerts are notified once by the next hourly tick or app open (`notified_at`); ones dated more than 7 days back are marked without a notification.
+- **Category suggestions.** `GET /categories/suggest?note=` → `{categoryId, source: MODEL|KEYWORD|MOST_USED|NONE, confidence}`. Notes are NFKC-normalized, lower-cased and split on anything not a letter, mark or digit (Sinhala/Tamil work); one-character words and plain numbers are dropped; each word counts once per note. MODEL = multinomial Naive Bayes with add-one smoothing over the user's `category_token_stats`/`category_prior`, among active categories, when at least one word is known; else KEYWORD (built-in words for the default category names); else the most used category in the last 90 days. Quick-add shows MODEL/KEYWORD answers as a "Suggested" chip while no category is picked. Accuracy: trained on the oldest 80% of notes, checked on the newest 20% (`ml_run.metrics.accuracy`; users with < 10 notes not evaluated).
+- **Runs.** `java -jar ml-batch.jar train` runs train-category, train-anomaly, score-anomaly, forecast; each writes one `ml_run (status SUCCESS|PARTIAL|FAILED, metrics)` and commits per user. It connects with `ML_DATABASE_URL/USERNAME/PASSWORD`, ideally the limited role in `docs/ml-batch-role.sql`. The demo dataset (§12) now covers 100 days and has notes on every expense.
