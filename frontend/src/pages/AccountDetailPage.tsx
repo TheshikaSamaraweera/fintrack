@@ -7,6 +7,7 @@ import { CategoryDonut, WeekBars, type DayBar } from '../components/Charts';
 import { Heatmap } from '../components/Heatmap';
 import { Icon } from '../components/Icon';
 import { LimitRing } from '../components/LimitRing';
+import { ForecastLine } from '../components/ForecastLine';
 import { Money } from '../components/Money';
 import { MoveMoneySheet } from '../components/MoveMoneySheet';
 import { useQuickAdd } from '../components/quickAddContext';
@@ -86,6 +87,8 @@ export function AccountDetailPage() {
       {overview.data ? <Header overview={overview.data} /> : <div className="card h-40 animate-pulse" aria-label="Loading" />}
 
       {a?.fd && <FixedDepositPanel fd={a.fd} balance={a.balance} locale={profile?.locale} />}
+
+      {overview.data && <ForecastLine forecast={overview.data.forecast} />}
 
       {overview.data?.runway && (
         <div role="status" className="flex gap-3 rounded-2xl border border-exceeded/40 bg-exceeded/10 p-3 text-sm">

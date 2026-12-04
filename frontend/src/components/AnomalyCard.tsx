@@ -33,6 +33,12 @@ export function AnomalyCard({ alert }: { alert: AnomalyAlert }) {
               ? `week of ${formatDay(alert.businessDate, profile?.locale)}`
               : formatDay(alert.businessDate, profile?.locale)}
           </p>
+          {alert.sources.includes('ML') && (
+            <p className="mt-1 flex items-center gap-1 text-xs text-muted">
+              <Icon name="sparkles" className="size-3.5" />
+              {alert.sources.includes('RULE') ? 'Also found by your pattern model' : 'Found by your pattern model'}
+            </p>
+          )}
         </div>
       </div>
       <div role="group" aria-label="Was this expected?" className="grid grid-cols-2 gap-2">

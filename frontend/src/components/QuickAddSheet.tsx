@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { expensesApi, newIdempotencyKey, queryKeys } from '../api/endpoints';
 import type { Account, AccountOverview, ExpenseRequest } from '../api/types';
 import { useAccounts, useCategories, useGoals, useRefreshMoney } from '../hooks/useMoneyData';
+import { useCategorySuggestion } from '../hooks/useCategorySuggestion';
 import { useProfile } from '../hooks/useProfile';
 import { todayIn } from '../lib/dates';
 import { emptyDraft, toRequest, type ExpenseDraft } from '../lib/expenseDraft';
@@ -52,6 +53,7 @@ export function QuickAddSheet({ open, preselectAccountId, onOpenChange }: Props)
   const today = todayIn(profile?.timeZone);
   const [draft, setDraft] = useState<ExpenseDraft>(() => emptyDraft('', today));
   const [key, setKey] = useState(newIdempotencyKey);
+  const suggestion = useCategorySuggestion(draft.note, open && !draft.categoryId);
 
   useEffect(() => {
     if (!open) return;
@@ -147,6 +149,7 @@ export function QuickAddSheet({ open, preselectAccountId, onOpenChange }: Props)
             accounts={accounts}
             categories={categories}
             submitLabel="Save expense"
+            suggestedCategoryId={suggestion}
             error={save.error}
             onSubmit={submit}
             autoFocus

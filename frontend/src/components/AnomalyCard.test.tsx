@@ -19,6 +19,7 @@ const alert: AnomalyAlert = {
   message: 'Food on Saturday was 2,100 — 2.6× your usual Saturday (≈ 800).',
   label: null,
   createdAt: '2026-11-29T00:00:00Z',
+  sources: ['RULE'],
 };
 
 describe('AnomalyCard', () => {
@@ -29,6 +30,19 @@ describe('AnomalyCard', () => {
     vi.stubGlobal('fetch', fetchMock);
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it('says when the pattern model found it too', () => {
+    const { unmount } = renderWithData(<AnomalyCard alert={alert} />);
+    expect(screen.queryByText(/pattern model/)).not.toBeInTheDocument();
+    unmount();
+    renderWithData(<AnomalyCard alert={{ ...alert, sources: ['RULE', 'ML'] }} />);
+    expect(screen.getByText('Also found by your pattern model')).toBeInTheDocument();
+  });
+
+  it('marks alerts only the model found', () => {
+    renderWithData(<AnomalyCard alert={{ ...alert, sources: ['ML'] }} />);
+    expect(screen.getByText('Found by your pattern model')).toBeInTheDocument();
+  });
 
   it('shows the specific message and records "One-time"', async () => {
     renderWithData(<AnomalyCard alert={alert} />);

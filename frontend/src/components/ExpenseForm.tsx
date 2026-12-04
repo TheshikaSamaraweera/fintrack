@@ -18,15 +18,33 @@ interface Props {
   error?: unknown;
   onSubmit: () => void;
   autoFocus?: boolean;
+  /** shown first and marked "Suggested" while no category is picked (from the note) */
+  suggestedCategoryId?: string | null;
 }
 
 /** Amount first (large, numeric keypad), then category chips, then optional details. */
-export function ExpenseForm({ draft, onChange, accounts, categories, submitLabel, submitting, error, onSubmit, autoFocus }: Props) {
+export function ExpenseForm({
+  draft,
+  onChange,
+  accounts,
+  categories,
+  submitLabel,
+  submitting,
+  error,
+  onSubmit,
+  autoFocus,
+  suggestedCategoryId,
+}: Props) {
   const { data: profile } = useProfile();
   const [touched, setTouched] = useState(false);
   const [showMore, setShowMore] = useState(draft.note !== '' || draft.excludedFromLimit);
   const today = todayIn(profile?.timeZone);
-  const sorted = useMemo(() => sortCategories(categories), [categories]);
+  const suggested = !draft.categoryId && categories.some((c) => c.id === suggestedCategoryId) ? suggestedCategoryId : null;
+  const sorted = useMemo(() => {
+    const all = sortCategories(categories);
+    const pick = all.find((c) => c.id === suggested);
+    return pick ? [pick, ...all.filter((c) => c !== pick)] : all;
+  }, [categories, suggested]);
   const server = fieldErrors(error);
   const amountOk = parseAmountInput(draft.amount) !== null;
   const set = (patch: Partial<ExpenseDraft>) => onChange({ ...draft, ...patch });
@@ -96,6 +114,9 @@ export function ExpenseForm({ draft, onChange, accounts, categories, submitLabel
             >
               <Icon name={c.icon} className="size-4" />
               {c.name}
+              {c.id === suggested && (
+                <span className="ml-1 rounded-full bg-brand/10 px-1.5 text-xs font-medium text-brand">Suggested</span>
+              )}
             </button>
           ))}
         </div>

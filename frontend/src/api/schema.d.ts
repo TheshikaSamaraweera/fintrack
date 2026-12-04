@@ -900,6 +900,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/categories/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["suggest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{id}/overview": {
         parameters: {
             query?: never;
@@ -1320,6 +1336,7 @@ export interface components {
             label?: string;
             /** Format: date-time */
             createdAt?: string;
+            sources?: string[];
         };
         IncomeRequest: {
             incomeSourceId?: string;
@@ -1595,6 +1612,13 @@ export interface components {
             /** Format: date-time */
             reachedAt?: string;
         };
+        Suggestion: {
+            /** Format: uuid */
+            categoryId?: string;
+            /** @enum {string} */
+            source?: "MODEL" | "KEYWORD" | "MOST_USED" | "NONE";
+            confidence?: number;
+        };
         AccountOverview: {
             /** Format: uuid */
             accountId?: string;
@@ -1611,6 +1635,14 @@ export interface components {
             learning?: components["schemas"]["Learning"];
             streak?: components["schemas"]["Streak"];
             reservedForBills?: string;
+            forecast?: components["schemas"]["Forecast"];
+        };
+        Forecast: {
+            projectedSpend?: string;
+            projectedBalance?: string;
+            overspendBy?: string;
+            /** Format: date-time */
+            computedAt?: string;
         };
         Learning: {
             /** Format: int32 */
@@ -3404,6 +3436,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": string;
+                };
+            };
+        };
+    };
+    suggest: {
+        parameters: {
+            query?: {
+                note?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Suggestion"];
                 };
             };
         };

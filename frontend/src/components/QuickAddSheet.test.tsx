@@ -32,6 +32,26 @@ describe('QuickAddSheet', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('suggests a category from the note while none is picked', async () => {
+    fetchMock.mockImplementation((input) =>
+      Promise.resolve(
+        String(input).includes('/categories/suggest?note=kottu')
+          ? json(200, { categoryId: 'c-fuel', source: 'MODEL', confidence: 0.9 })
+          : json(200, { categoryId: 'c-food', source: 'MOST_USED', confidence: null }),
+      ),
+    );
+    renderWithData(<QuickAddSheet open onOpenChange={() => {}} />, { accounts: [account()], categories });
+    await userEvent.click(screen.getByRole('button', { name: /Add note/ }));
+    await userEvent.type(screen.getByLabelText(/Note/), 'kottu');
+
+    const chip = await screen.findByRole('button', { name: /Fuel\s*Suggested/ }, { timeout: 2000 });
+    const chips = screen.getAllByRole('button', { pressed: false }).map((b) => b.textContent);
+    expect(chips[0]).toBe('FuelSuggested'); // moved first
+    await userEvent.click(chip);
+    expect(screen.getByRole('button', { name: 'Fuel' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('Suggested')).not.toBeInTheDocument();
+  });
+
   it('saves optimistically with an Idempotency-Key and closes at once', async () => {
     let resolve: (r: Response) => void = () => {};
     fetchMock.mockImplementation((input) =>

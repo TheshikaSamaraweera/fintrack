@@ -77,7 +77,7 @@ export type TodayValues = WithNull<Present<Schemas['Today']>, 'limit' | 'remaini
 export type RunwayWarning = Present<Schemas['RunwayWarning']>;
 export type AccountOverview = Omit<
   Present<Schemas['AccountOverview']>,
-  'today' | 'runway' | 'learning' | 'streak' | 'reservedForBills'
+  'today' | 'runway' | 'learning' | 'streak' | 'reservedForBills' | 'forecast'
 > & {
   today: TodayValues;
   runway: RunwayWarning | null;
@@ -87,7 +87,27 @@ export type AccountOverview = Omit<
   streak: Streak | null;
   /** this month's recurring bills not yet confirmed or skipped */
   reservedForBills: Amount;
+  /** month-end projection from the nightly model; null when there is no recent one */
+  forecast: Forecast | null;
 };
+
+/** Month-end projection (SPEC §11 Phase 4): spent so far + the model's expected spend for the days left. */
+export interface Forecast {
+  projectedSpend: Amount;
+  projectedBalance: Amount;
+  /** how far the balance is projected to go below zero; null when it isn't */
+  overspendBy: Amount | null;
+  computedAt: string;
+}
+
+export type SuggestionSource = 'MODEL' | 'KEYWORD' | 'MOST_USED' | 'NONE';
+
+export interface CategorySuggestion {
+  categoryId: string | null;
+  source: SuggestionSource;
+  /** the model's probability (0–1); null for other sources */
+  confidence: number | null;
+}
 
 /** Consecutive closed days at or under the limit (SPEC §4.13). */
 export interface Streak {
@@ -215,6 +235,8 @@ export interface AnomalyAlert {
   message: string;
   label: AnomalyLabel | null;
   createdAt: string;
+  /** a rule alert and a model alert for the same day are one alert */
+  sources: ('RULE' | 'ML')[];
 }
 
 export interface SummaryDayBar {

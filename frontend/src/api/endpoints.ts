@@ -1,5 +1,6 @@
 import { request } from './client';
 import type {
+  CategorySuggestion,
   AccountStreak,
   AllocationTemplate,
   BillDue,
@@ -104,6 +105,8 @@ export const categoriesApi = {
   update: (id: string, body: { name: string; icon: string; sortOrder?: number }) =>
     request<Category>(`/categories/${id}`, { method: 'PUT', body }),
   remove: (id: string) => request<undefined>(`/categories/${id}`, { method: 'DELETE' }),
+  suggest: (note: string, signal?: AbortSignal) =>
+    request<CategorySuggestion>(`/categories/suggest${query({ note })}`, { signal }),
 };
 
 export const moneyApi = {
@@ -219,6 +222,7 @@ export const queryKeys = {
   expenses: (id: string) => ['accounts', id, 'expenses'] as const,
   expense: (id: string) => ['expenses', id] as const,
   categories: ['categories'] as const,
+  categorySuggestion: (note: string) => ['categories', 'suggest', note] as const,
   pool: ['pool'] as const,
   incomeSources: ['income-sources'] as const,
   period: ['period'] as const,
