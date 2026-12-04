@@ -8,6 +8,7 @@ import com.fintrack.identity.CurrentUser;
 import com.fintrack.insights.AnomalyRules;
 import com.fintrack.insights.DayResult;
 import com.fintrack.insights.DayStatus;
+import com.fintrack.insights.Forecast;
 import com.fintrack.insights.Runway;
 import com.fintrack.insights.Streak;
 import com.fintrack.transactions.RecurringBillsApi;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
@@ -46,10 +48,15 @@ class InsightsController {
     private final DayResultStore results;
     private final ProfileApi profiles;
     private final RecurringBillsApi bills;
+    private final ForecastStore forecasts;
+    private final Clock clock;
 
     InsightsController(AccountsApi accounts, PeriodApi periods, LedgerService ledger, ExpenseQueries expenses,
-                       DayResultStore results, ProfileApi profiles, RecurringBillsApi bills) {
+                       DayResultStore results, ProfileApi profiles, RecurringBillsApi bills, ForecastStore forecasts,
+                       Clock clock) {
         this.bills = bills;
+        this.forecasts = forecasts;
+        this.clock = clock;
         this.accounts = accounts;
         this.periods = periods;
         this.ledger = ledger;
@@ -73,11 +80,13 @@ class InsightsController {
     /** Account header values (SPEC §4.8). {@code learning} is null for accounts without daily limits. */
     /**
      * Account header values (SPEC §4.8). {@code streak} is null for accounts without daily limits;
-     * {@code reservedForBills} is what this month's unconfirmed recurring bills will take (SPEC §4.14).
+     * {@code reservedForBills} is what this month's unconfirmed recurring bills will take (SPEC §4.14);
+     * {@code forecast} is the month-end projection from the nightly model, null when there is no recent one.
      */
     record AccountOverview(UUID accountId, String yearMonth, Money openingAmount, Money spentThisPeriod, Money balance,
                            long daysLeft, Today today, Money netSavedThisPeriod, Money safeToSpendPerDay,
-                           RunwayWarning runway, Learning learning, Streak streak, Money reservedForBills) {
+                           RunwayWarning runway, Learning learning, Streak streak, Money reservedForBills,
+                           Forecast forecast) {
     }
 
     record AccountStreak(UUID accountId, int current, int best, LocalDate currentSince, LocalDate brokenOn) {
@@ -111,13 +120,21 @@ class InsightsController {
                 .map(date -> new RunwayWarning(date, "At your daily limit, this account runs out on " + date + "."))
                 .orElse(null);
 
-        return new AccountOverview(id, period.yearMonth().toString(), carried.plus(allocated),
-                expenses.totalSpent(userId, id, period.start(), period.end()), balance, daysLeft, todayValues,
-                results.netResult(userId, id, period.start(), today.minusDays(1)),
+        Money spent = expenses.totalSpent(userId, id, period.start(), period.end());
+        Money reserved = bills.reservedThisMonth(userId, id, period.yearMonth());
+        Forecast forecast = null;
+        if (account.type().supportsDailyLimit()) {
+            ForecastStore.Expected expected = forecasts.expected(userId, id, today, period.end());
+            forecast = Forecast.project(new Forecast.Inputs(spent, balance, spentToday, reserved, today,
+                    period.end()), expected.byDay(), expected.computedAt(), clock.instant()).orElse(null);
+        }
+
+        return new AccountOverview(id, period.yearMonth().toString(), carried.plus(allocated), spent, balance,
+                daysLeft, todayValues, results.netResult(userId, id, period.start(), today.minusDays(1)),
                 Runway.safeToSpendPerDay(balance, daysLeft), runway, learning(userId, account, today),
                 account.type().supportsDailyLimit()
                         ? Streak.of(results.list(userId, id, LocalDate.of(2000, 1, 1), today)) : null,
-                bills.reservedThisMonth(userId, id, period.yearMonth()));
+                reserved, forecast);
     }
 
     /** Streaks of every active spending/family account (SPEC §4.13), for the account cards. */

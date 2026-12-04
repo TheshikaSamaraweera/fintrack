@@ -79,9 +79,13 @@ class SummaryController {
                         Money result, DayStatus status, List<CategoryTotal> categories) {
     }
 
+    /**
+     * One alert as the user sees it: a rule alert and an ML alert for the same account, category and day are
+     * merged (SPEC §11 Phase 4). {@code sources}: "RULE", "ML" or both.
+     */
     record AlertView(UUID id, UUID accountId, String accountName, UUID categoryId, String categoryName, String scope,
                      LocalDate businessDate, Money observed, Money baseline, BigDecimal ratio, String message,
-                     String label, Instant createdAt) {
+                     String label, Instant createdAt, List<String> sources) {
     }
 
     /** @param label EXPECTED, ONE_TIME, or null to clear */
@@ -189,7 +193,7 @@ class SummaryController {
                 : v.enumValue("label", AnomalyStore.Label.class, r.label(), null);
         v.throwIfInvalid();
         anomalies.label(userId, id, label, clock.instant());
-        return alertViews(userId, List.of(anomalies.find(userId, id).orElseThrow())).get(0);
+        return alertViews(userId, anomalies.unitOf(userId, id)).get(0);
     }
 
     private List<AlertView> alertViews(UUID userId, List<AnomalyStore.Alert> alerts) {
@@ -201,11 +205,13 @@ class SummaryController {
         for (AccountInfo a : accounts.list(userId, true)) {
             accountNames.put(a.id(), a.name());
         }
-        return alerts.stream().map(a -> new AlertView(a.id(), a.accountId(), accountNames.getOrDefault(a.accountId(),
-                        "Account"), a.categoryId(),
-                categories.containsKey(a.categoryId()) ? categories.get(a.categoryId()).name() : null, a.scope().name(),
-                a.businessDate(), a.observed(), a.baseline(), a.ratio(), a.message(),
-                a.label() == null ? null : a.label().name(), a.createdAt())).toList();
+        return EnsembleDetector.merge(alerts).stream().map(m -> {
+            AnomalyStore.Alert a = m.primary();
+            return new AlertView(a.id(), a.accountId(), accountNames.getOrDefault(a.accountId(), "Account"),
+                    a.categoryId(), categories.containsKey(a.categoryId()) ? categories.get(a.categoryId()).name()
+                    : null, a.scope().name(), a.businessDate(), a.observed(), a.baseline(), a.ratio(), a.message(),
+                    m.label() == null ? null : m.label().name(), a.createdAt(), m.sources());
+        }).toList();
     }
 
     private void requireAccount(UUID userId, UUID accountId) {

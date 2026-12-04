@@ -112,7 +112,8 @@ class AnomalyDetector {
     private void save(UUID userId, AccountInfo account, UUID categoryId, AnomalyStore.Scope scope, LocalDate date,
                       AnomalyRules.Finding f, String message) {
         AnomalyStore.Alert alert = new AnomalyStore.Alert(UUID.randomUUID(), userId, account.id(), categoryId, scope,
-                date, f.observed(), f.baseline(), f.ratio(), message, null, clock.instant());
+                date, f.observed(), f.baseline(), f.ratio(), message, null, clock.instant(), AnomalyStore.Source.RULE,
+                null);
         if (alerts.insertIfAbsent(alert)) {
             events.publishEvent(new AnomalyDetected(userId, alert.id(), account.id(), message));
         }
