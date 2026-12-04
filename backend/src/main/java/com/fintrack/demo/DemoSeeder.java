@@ -162,9 +162,13 @@ public class DemoSeeder {
                 "icon", icon, "leftoverPolicy", "CARRY_FORWARD")).get("id").asText();
     }
 
-    /** Income on the first day and every 25th; allocations on the first day and every 1st. */
+    /**
+     * Income on the first day and every 25th; allocations on the first day and every 1st. When the history
+     * starts after the 25th, that month's salary is already in hand too, so the next 1st can be allocated.
+     */
     private static void morning(Client api, Ids ids, LocalDate day, LocalDate first) {
-        if (day.equals(first) || day.getDayOfMonth() == 25) {
+        int salaries = day.equals(first) ? (first.getDayOfMonth() > 25 ? 2 : 1) : day.getDayOfMonth() == 25 ? 1 : 0;
+        for (int i = 0; i < salaries; i++) {
             api.send(HttpMethod.POST, "/api/v1/incomes", Map.of("incomeSourceId", ids.salary(), "amount", "180000.00"));
         }
         if (day.equals(first) || day.getDayOfMonth() == 1) {
