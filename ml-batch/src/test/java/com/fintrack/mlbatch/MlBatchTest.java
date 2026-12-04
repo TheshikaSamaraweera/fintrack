@@ -28,6 +28,19 @@ class MlBatchTest {
     }
 
     @Test
+    void daysOptionIsBounded() {
+        for (String bad : new String[]{"--days=0", "--days=61", "--days=x", "--weeks=2"}) {
+            assertThat(MlBatch.run(new String[]{"score-anomaly", bad}, Map.of(), Clock.systemUTC(), System.out,
+                    new PrintStream(new ByteArrayOutputStream()))).as(bad).isEqualTo(2);
+        }
+        // A valid option gets as far as needing the database.
+        var err = new ByteArrayOutputStream();
+        assertThat(MlBatch.run(new String[]{"score-anomaly", "--days=30"}, Map.of(), Clock.systemUTC(), System.out,
+                new PrintStream(err))).isEqualTo(2);
+        assertThat(err.toString()).contains("ML_DATABASE_URL");
+    }
+
+    @Test
     void metricsAreWrittenAsJson() {
         assertThat(Json.object(new java.util.LinkedHashMap<>(Map.of("a", 1))))
                 .isEqualTo("{\"a\":1}");

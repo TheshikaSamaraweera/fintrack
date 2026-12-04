@@ -30,6 +30,13 @@ final class Jobs {
     /** The anomaly model needs this much history (first limit-counting expense through yesterday). */
     static final int ANOMALY_MIN_DAYS = 90;
     static final int ANOMALY_MIN_EXPENSES = 30;
+    /** The first week of history has an incomplete 7-day rolling spend, so it is left out of training. */
+    static final int WARMUP_DAYS = 7;
+    /**
+     * Training stops this many days before today, so the days being scored (and any spike in them) are never
+     * part of what the model learns as normal.
+     */
+    static final int RECENT_DAYS_HELD_OUT = 7;
     /** Ended days scored each run: covers users west of the run time and a missed night or two. */
     static final int SCORE_DAYS = 3;
     static final int BASELINE_OCCURRENCES = 8;
@@ -40,11 +47,18 @@ final class Jobs {
     private final Store store;
     private final Clock clock;
     private final PrintStream log;
+    private final int scoreDays;
 
     Jobs(Store store, Clock clock, PrintStream log) {
+        this(store, clock, log, SCORE_DAYS);
+    }
+
+    /** @param scoreDays ended days score-anomaly looks back (more than 3 only to backfill a first run) */
+    Jobs(Store store, Clock clock, PrintStream log, int scoreDays) {
         this.store = store;
         this.clock = clock;
         this.log = log;
+        this.scoreDays = scoreDays;
     }
 
     /** @return true when the job finished without any user failing */
@@ -90,8 +104,11 @@ final class Jobs {
                 continue;
             }
             List<Features.Row> rows = new ArrayList<>();
+            LocalDate from = h.first().plusDays(WARMUP_DAYS);
+            LocalDate before = today.minusDays(RECENT_DAYS_HELD_OUT);
             for (Store.Expense e : h.expenses()) {
-                if (!h.oneTime().contains(Store.key(e.categoryId(), e.date()))) {
+                if (!e.date().isBefore(from) && e.date().isBefore(before)
+                        && !h.oneTime().contains(Store.key(e.categoryId(), e.date()))) {
                     rows.add(Features.of(e.amount(), e.categoryId(), e.date(), h.context()));
                 }
             }
@@ -125,7 +142,7 @@ final class Jobs {
             History h = history(user, accountId, yesterday);
             Set<String> flagged = new HashSet<>();
             for (Store.Expense e : h.expenses()) {
-                if (e.date().isBefore(today.minusDays(SCORE_DAYS))) {
+                if (e.date().isBefore(today.minusDays(scoreDays)) || e.date().isBefore(h.first().plusDays(WARMUP_DAYS))) {
                     continue;
                 }
                 m.add("scored", 1);
