@@ -5,6 +5,7 @@ import com.fintrack.profile.ProfileApi;
 import com.fintrack.profile.UserOnboarded;
 import com.fintrack.shared.ApiException;
 import com.fintrack.shared.Validation;
+import com.fintrack.transactions.CategoryClassifier;
 import com.fintrack.transactions.internal.CategoryStore.Category;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
@@ -21,9 +22,16 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @RestController
 class CategoryController {
@@ -32,11 +40,13 @@ class CategoryController {
     private static final int USAGE_WINDOW_DAYS = 90;
 
     private final CategoryStore store;
+    private final CategoryStatsStore stats;
     private final ProfileApi profiles;
     private final Clock clock;
 
-    CategoryController(CategoryStore store, ProfileApi profiles, Clock clock) {
+    CategoryController(CategoryStore store, CategoryStatsStore stats, ProfileApi profiles, Clock clock) {
         this.store = store;
+        this.stats = stats;
         this.profiles = profiles;
         this.clock = clock;
     }
@@ -73,6 +83,43 @@ class CategoryController {
         UUID userId = CurrentUser.require();
         LocalDate since = profiles.today(userId).minusDays(USAGE_WINDOW_DAYS);
         return store.list(userId, includeArchived, since).stream().map(CategoryResponse::of).toList();
+    }
+
+    /**
+     * Category suggestion for a note in quick-add (SPEC §11 Phase 4): the user's own word statistics (nightly
+     * model), then keyword rules for the default categories, then the most used category of the last 90 days.
+     * {@code categoryId} is null (source NONE) only when the user has no active category.
+     */
+    @GetMapping("/api/v1/categories/suggest")
+    @Transactional(readOnly = true)
+    CategoryClassifier.Suggestion suggest(@RequestParam(required = false) String note) {
+        UUID userId = CurrentUser.require();
+        Validation v = new Validation();
+        String text = v.optionalText("note", note, 200);
+        v.throwIfInvalid();
+        List<CategoryStore.CategoryUsage> active = store.list(userId, false,
+                profiles.today(userId).minusDays(USAGE_WINDOW_DAYS));
+        if (active.isEmpty()) {
+            return new CategoryClassifier.Suggestion(null, CategoryClassifier.Source.NONE, null);
+        }
+        List<String> tokens = CategoryClassifier.tokens(text);
+        Set<UUID> ids = active.stream().map(u -> u.category().id()).collect(Collectors.toSet());
+        Optional<CategoryClassifier.Suggestion> model = tokens.isEmpty() ? Optional.empty()
+                : CategoryClassifier.model(tokens, stats.stats(userId, tokens), ids);
+        if (model.isPresent()) {
+            return model.get();
+        }
+        Map<String, UUID> byName = new HashMap<>();
+        active.forEach(u -> byName.putIfAbsent(u.category().name().toLowerCase(Locale.ROOT), u.category().id()));
+        Optional<UUID> keyword = CategoryClassifier.keyword(tokens, byName);
+        if (keyword.isPresent()) {
+            return new CategoryClassifier.Suggestion(keyword.get(), CategoryClassifier.Source.KEYWORD, null);
+        }
+        CategoryStore.CategoryUsage mostUsed = active.stream()
+                .max(Comparator.comparingInt(CategoryStore.CategoryUsage::recentUses)
+                        .thenComparing(u -> -u.category().sortOrder()))
+                .orElseThrow();
+        return new CategoryClassifier.Suggestion(mostUsed.category().id(), CategoryClassifier.Source.MOST_USED, null);
     }
 
     @PostMapping("/api/v1/categories")
