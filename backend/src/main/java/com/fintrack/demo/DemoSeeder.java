@@ -33,7 +33,8 @@ import java.util.Random;
 import java.util.UUID;
 
 /**
- * Local demo data (SPEC §12): a demo user with 60 days of realistic history, built by moving the clock one
+ * Local demo data (SPEC §12): a demo user with 100 days of realistic history (enough for the nightly ML
+ * jobs: the anomaly model needs 90), built by moving the clock one
  * day at a time and using the public HTTP API, so day/week/month closes, sweeps, anomalies and summaries
  * are produced by the real code paths.
  *
@@ -45,7 +46,7 @@ public class DemoSeeder {
 
     private static final Logger log = LoggerFactory.getLogger(DemoSeeder.class);
 
-    public static final int DAYS = 60;
+    public static final int DAYS = 100;
     public static final ZoneId ZONE = ZoneId.of("Asia/Colombo");
 
     private final Clock clock;
@@ -186,10 +187,17 @@ public class DemoSeeder {
         }
     }
 
+    private static final String[] WEEKDAY_FOOD = {"lunch", "rice and curry", "kottu", "coffee", "dinner",
+            "බත් පැකට්", "string hoppers", "lunch packet"};
+    private static final String[] WEEKEND_FOOD = {"dinner out", "hoppers", "pizza", "biriyani", "family lunch"};
+    private static final String[] TRANSPORT = {"bus fare", "PickMe", "train ticket", "tuk to office"};
+    private static final String[] GROCERIES = {"Keells", "Cargills", "vegetables", "Arpico", "fish and veg"};
+    private static final String[] ENTERTAINMENT = {"movie", "Netflix", "bowling"};
+
     /**
-     * Weekday/weekend patterns with a fixed seed, plus deliberate spikes near the end so recent anomalies
-     * exist: Food on the last Saturday (daily rule), a one-off Shopping day, and a Transport-heavy last week
-     * (weekly rule).
+     * Weekday/weekend patterns with a fixed seed and notes (so the category model has words to learn), plus
+     * deliberate spikes near the end so recent anomalies exist: Food on the last Saturday (daily rule), a
+     * one-off Shopping day, concert tickets three days ago, and a Transport-heavy last week (weekly rule).
      */
     private static int spend(Client api, Ids ids, LocalDate day, LocalDate today) {
         Random random = new Random(day.toEpochDay());
@@ -198,32 +206,46 @@ public class DemoSeeder {
         LocalDate lastWeekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(1);
         boolean transportWeek = !day.isBefore(lastWeekStart) && day.isBefore(lastWeekStart.plusDays(7));
         Map<String, Integer> daily = new LinkedHashMap<>();
+        Map<String, String> notes = new HashMap<>();
         daily.put("Food", day.equals(lastSaturday) ? 3600 : weekend ? between(random, 1000, 1400) : between(random, 550, 850));
+        notes.put("Food", pick(random, weekend ? WEEKEND_FOOD : WEEKDAY_FOOD));
         if (!weekend) {
             daily.put("Transport", transportWeek ? between(random, 650, 800) : between(random, 250, 400));
+            notes.put("Transport", pick(random, TRANSPORT));
         }
         if (day.getDayOfWeek() == DayOfWeek.SATURDAY && random.nextInt(10) < 4) {
             daily.put("Entertainment", between(random, 600, 1200));
+            notes.put("Entertainment", pick(random, ENTERTAINMENT));
+        }
+        if (day.equals(today.minusDays(3))) {
+            daily.put("Entertainment", 2400);
+            notes.put("Entertainment", "concert tickets");
         }
         if (day.equals(today.minusDays(16))) {
             daily.put("Shopping", 4200);
+            notes.put("Shopping", "shoes at Odel");
         }
         int count = 0;
         for (Map.Entry<String, Integer> e : daily.entrySet()) {
-            count += expense(api, ids, ids.daily(), e.getKey(), e.getValue(), false);
+            count += expense(api, ids, ids.daily(), e.getKey(), e.getValue(), false, notes.get(e.getKey()));
         }
         int groceries = day.getDayOfWeek() == DayOfWeek.SUNDAY ? between(random, 3000, 4000) : between(random, 700, 1500);
-        count += expense(api, ids, ids.family(), "Groceries", groceries, false);
+        count += expense(api, ids, ids.family(), "Groceries", groceries, false, pick(random, GROCERIES));
         if (day.getDayOfMonth() == 5) {
             count++; // the electricity bill, confirmed in the morning
         }
         return count;
     }
 
-    private static int expense(Client api, Ids ids, String account, String category, int amount, boolean excluded) {
+    private static int expense(Client api, Ids ids, String account, String category, int amount, boolean excluded,
+                               String note) {
         api.send(HttpMethod.POST, "/api/v1/expenses", Map.of("accountId", account, "amount", amount + ".00",
-                "categoryId", ids.categories().get(category), "excludedFromLimit", excluded));
+                "categoryId", ids.categories().get(category), "excludedFromLimit", excluded, "note", note));
         return 1;
+    }
+
+    private static String pick(Random random, String[] options) {
+        return options[random.nextInt(options.length)];
     }
 
     private static int between(Random random, int min, int max) {

@@ -25,8 +25,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * Phase 2 acceptance (SPEC §11): the seeded 60-day demo dataset produces correct summaries, at least one
- * specific anomaly message, and goal projections. Runs the seeder over real HTTP with a movable clock.
+ * Phase 2 acceptance (SPEC §11): the seeded demo dataset (100 days since Phase 4) produces correct summaries,
+ * at least one specific anomaly message, and goal projections. Runs the seeder over real HTTP with a movable clock.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "app.auth.rate-limit-per-minute=10000")
@@ -55,9 +55,9 @@ class DemoDatasetTest {
         String email = "demo-" + System.nanoTime() + "@fintrack.local";
         DemoSeeder.Result result = seeder.seed("http://localhost:" + port, email, "demo-password-123");
         assertThat(result.created()).isTrue();
-        assertThat(result.firstDay()).hasToString("2026-10-01");
+        assertThat(result.firstDay()).hasToString("2026-08-22");
         assertThat(result.lastDay()).hasToString("2026-11-29");
-        assertThat(result.expenses()).isGreaterThan(150);
+        assertThat(result.expenses()).isGreaterThan(250);
         assertThat(clock.instant()).as("clock back to the present").isEqualTo(NOW);
         assertThat(seeder.seed("http://localhost:" + port, email, "demo-password-123").created())
                 .as("idempotent").isFalse();
@@ -72,12 +72,13 @@ class DemoDatasetTest {
                 .read("$[*].message");
         assertThat(messages).anyMatch(m -> m.startsWith("Food on Saturday was 3,600 — ") && m.contains("× your usual Saturday (≈ "));
         assertThat(messages).anyMatch(m -> m.startsWith("Shopping on ") && m.contains("usually nothing"));
+        assertThat(messages).anyMatch(m -> m.startsWith("Entertainment on ") && m.contains(" was 2,400 — "));
         assertThat(messages).anyMatch(m -> m.startsWith("Transport this week is ") && m.contains("% higher than your 4-week average"));
 
-        // Monthly summary for October (closed): totals agree with each other.
+        // Monthly summary for October (closed): one salary, one template; totals agree with each other.
         DocumentContext october = fetch(bearer, "/api/v1/insights/monthly?month=2026-10");
         assertThat((Boolean) october.read("$.closed")).isTrue();
-        assertThat((String) october.read("$.summary.totals.income")).isEqualTo("360000.00");
+        assertThat((String) october.read("$.summary.totals.income")).isEqualTo("180000.00");
         assertThat((String) october.read("$.summary.totals.allocated")).isEqualTo("165000.00");
         BigDecimal spent = new BigDecimal((String) october.read("$.summary.totals.spent"));
         List<String> categoryAmounts = october.read("$.summary.categories[*].amount");
@@ -122,6 +123,11 @@ class DemoDatasetTest {
         List<Integer> daysToMaturity = fetch(bearer, "/api/v1/accounts").read("$[?(@.type == 'FIXED_DEPOSIT')].fd.daysToMaturity");
         assertThat(daysToMaturity).containsExactly(5);
         assertThat((List<?>) fetch(bearer, "/api/v1/streaks").read("$")).hasSize(2);
+
+        // Phase 4: notes the category model can learn from (the nightly job itself runs in ml-batch).
+        List<String> notes = fetch(bearer, "/api/v1/accounts/" + daily + "/expenses?limit=50").read("$.items[*].note");
+        assertThat(notes).contains("concert tickets").allMatch(n -> n != null && !n.isBlank());
+        assertThat((String) fetch(bearer, "/api/v1/categories/suggest?note=kottu").read("$.source")).isEqualTo("KEYWORD");
     }
 
     private String login(String email) throws Exception {
