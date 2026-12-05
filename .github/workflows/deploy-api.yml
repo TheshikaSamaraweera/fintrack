@@ -1,7 +1,8 @@
 name: Deploy API
 
 # Builds the GraalVM native image, smoke-tests it against a throwaway Postgres,
-# pushes it to GHCR and tells Render to redeploy. See README "Deploy for free".
+# pushes it to GHCR, publishes the executable for the Vercel function (release `api-latest`,
+# see docs/adr/0008) and asks Vercel to redeploy. See README "Deploy for free".
 on:
   push:
     branches: [main]
@@ -13,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write   # publishes the api-latest release asset
   packages: write
 
 jobs:
@@ -21,7 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      RENDER_CONFIGURED: ${{ secrets.RENDER_DEPLOY_HOOK_URL != '' }}
+      VERCEL_CONFIGURED: ${{ secrets.VERCEL_DEPLOY_HOOK_URL != '' }}
     services:
       postgres:
         image: postgres:16-alpine
@@ -145,19 +146,32 @@ jobs:
           docker push ${{ steps.img.outputs.name }}:${{ github.sha }}
           docker push ${{ steps.img.outputs.name }}:latest
 
-      - name: Redeploy on Render
-        if: ${{ env.RENDER_CONFIGURED == 'true' }}
+      # The Vercel function runs this exact executable (api/proxy.js); its build downloads it from here.
+      - name: Publish the executable (release api-latest)
         env:
-          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-        # Pin the exact image just built (imgURL), not whatever :latest points to when Render pulls.
+          GH_TOKEN: ${{ github.token }}
         run: |
-          IMG=$(jq -rn --arg v "${{ steps.img.outputs.name }}:${{ github.sha }}" '$v|@uri')
-          curl -sf -X POST "${RENDER_DEPLOY_HOOK_URL}&imgURL=${IMG}" -o /dev/null
+          docker create --name bin ${{ steps.img.outputs.name }}:${{ github.sha }} >/dev/null
+          docker cp bin:/app/fintrack-api fintrack-api && docker rm bin >/dev/null
+          gzip -9 -n fintrack-api
+          sha256sum fintrack-api.gz | cut -d' ' -f1 > fintrack-api.gz.sha256
+          gh release view api-latest >/dev/null 2>&1 || gh release create api-latest --prerelease \
+            --title "API executable (latest tested)" \
+            --notes "Native FinTrack API used by the Vercel function. Replaced by every successful Deploy API run."
+          gh release upload api-latest fintrack-api.gz fintrack-api.gz.sha256 --clobber
+          gh release edit api-latest --notes "Native FinTrack API used by the Vercel function. Built from ${{ github.sha }}."
+
+      - name: Redeploy on Vercel
+        if: ${{ env.VERCEL_CONFIGURED == 'true' }}
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: curl -sf -X POST "$VERCEL_DEPLOY_HOOK_URL" -o /dev/null
 
       - name: Smoke test production
         if: ${{ vars.API_BASE_URL != '' }}
         run: |
-          for i in $(seq 1 60); do
-            curl -sf "${{ vars.API_BASE_URL }}/actuator/health/liveness" && break; sleep 10
+          # The Vercel build takes a few minutes; the ping is answered by the new or the previous deployment.
+          for i in $(seq 1 30); do
+            curl -sf "${{ vars.API_BASE_URL }}/api/v1/ping" && exit 0; sleep 10
           done
-          curl -sf "${{ vars.API_BASE_URL }}/api/v1/ping"
+          exit 1
