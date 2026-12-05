@@ -59,43 +59,44 @@ cd backend && docker build -t fintrack-api:native .   # native image (slow: ~5�
 
 ## Deploy for free
 
-Topology (SPEC §14): **Vercel** (PWA, rewrites `/api/*`) → **Render** free web service (native API container from GHCR) → **Neon** free Postgres. **cron-job.org** calls the hourly job tick. **GitHub Actions** builds, tests and deploys.
+Topology (SPEC §14, ADR 0008): one **Vercel** project serves the PWA and, from a Vercel Function, the API:
+`api/proxy.js` starts the native API executable (built and smoke-tested by CI) inside the function and
+forwards `/api/*` to it. **Neon** free Postgres. **cron-job.org** calls the hourly job tick.
+**GitHub Actions** builds, tests and publishes. No payment card is needed anywhere.
 
 Free-tier limits change. Re-check each provider's current free plan before relying on it.
 
 ### 1. GitHub
 1. Push this repo to GitHub (public repos get unlimited Actions minutes).
-2. Push to `main` once. `CI` runs, and `Deploy API` builds the native image and pushes
-   `ghcr.io/<your-user>/fintrack-api:latest`. The Render steps are skipped until step 3.
-3. In GitHub → your profile → **Packages → fintrack-api → Package settings**, set visibility to
-   **Public** (or give Render a GHCR registry credential instead).
+2. Push to `main` once. `CI` runs, and `Deploy API` builds the native image, smoke-tests it, pushes
+   `ghcr.io/<your-user>/fintrack-api` and publishes the executable as the release **`api-latest`**
+   (`fintrack-api.gz` + `.sha256`). Vercel downloads it from there.
 
 ### 2. Neon (database)
-1. Create a project (pick the region closest to your Render region). Postgres 16 or 17.
-2. Copy the **direct** connection string (turn *Connection pooling* **off**). The API keeps at most
-   3 connections, and Flyway's migration lock needs a session-level connection, which a
+1. Create a project in **AWS US East 1** (next to Vercel's default function region). Postgres 16.
+2. Copy the **direct** connection string (turn *Connection pooling* **off**). Each function instance keeps
+   at most 3 connections, and Flyway's migration lock needs a session-level connection, which a
    transaction-mode pooler breaks.
 3. Convert it to JDBC form. From `postgresql://USER:PASSWORD@HOST/DB?sslmode=require` you get:
    - `DATABASE_URL=jdbc:postgresql://HOST/DB?sslmode=require`
    - `DATABASE_USERNAME=USER`
    - `DATABASE_PASSWORD=PASSWORD`
 
-### 3. Render (API)
-Koyeb, the original choice, closed its free plan to new accounts in 2026 (ADR 0007). Render's free plan
-needs a payment card on file (a $1 verification hold; the free service is not charged).
-1. **New → Web Service → Existing Image** `ghcr.io/<your-user>/fintrack-api:latest`.
-2. Instance type: **Free**, region next to Neon (we use Virginia with Neon AWS US East 1). Advanced → Health Check Path: `/actuator/health/liveness`.
-   No port setting is needed: Render sets `PORT`, and the API listens on it.
-3. Environment variables (**Add from .env** takes a pasted `KEY=value` list):
+### 3. Vercel (PWA + API)
+1. Vercel → **Add New → Project** → import the repo → **Root Directory: `frontend`** (preset: Vite).
+   `vercel.json` sets the build (`scripts/fetch-api.mjs` downloads and checks the API executable,
+   then `npm run build`), bundles the executable with `api/proxy.js` and routes `/api/*` and `/internal/*` to it.
+2. Environment variables (Settings → Environment Variables; pasting a `.env` block fills several rows):
 
    | Variable | Value |
    |---|---|
-   | `SPRING_PROFILES_ACTIVE` | `prod` |
    | `DATABASE_URL` / `DATABASE_USERNAME` / `DATABASE_PASSWORD` | from Neon (step 2) |
    | `JWT_SECRET` | random, ≥ 32 bytes: `openssl rand -base64 48` |
    | `JOB_TOKEN` | random: `openssl rand -hex 32` |
-   | `APP_BASE_URL` | your Vercel URL (the contact push services see) |
+   | `APP_BASE_URL` | your `https://<project>.vercel.app` URL (the contact push services see) |
    | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Web Push keys, see below (optional: without them push is off) |
+
+   `SPRING_PROFILES_ACTIVE=prod` is the default inside the function.
 
    Generate the VAPID pair once (base64url, public = 65-byte point, private = 32-byte scalar):
    ```
@@ -105,30 +106,25 @@ needs a payment card on file (a $1 verification hold; the free service is not ch
    rm vapid.pem
    ```
    The API checks the pair at startup and refuses to start if it doesn't match.
+3. Deploy, then open `https://<project>.vercel.app/api/v1/ping`. It should return `{"status":"ok",…}`
+   (the first call after idle takes 1–3 s while the function starts the API and connects to Neon).
+4. So that a new API is deployed without a frontend commit: Vercel → Settings → Git → **Deploy Hooks** →
+   create one for `main`, then in GitHub → Settings → Secrets and variables → Actions add
+   - secret `VERCEL_DEPLOY_HOOK_URL`: that hook URL
+   - variable `API_BASE_URL`: `https://<project>.vercel.app` (enables the post-deploy smoke test)
+5. Open the URL on your phone, register, finish the profile step, then use **Add to Home Screen**.
 
-4. Deploy, then open `https://<service>.onrender.com/api/v1/ping`. It should return `{"status":"ok",…}`.
-5. For automatic redeploys, add these to GitHub → Settings → Secrets and variables → Actions:
-   - secret `RENDER_DEPLOY_HOOK_URL`: the service's Settings → **Deploy Hook** URL
-   - variable `API_BASE_URL`: `https://<service>.onrender.com` (enables the post-deploy smoke test)
-
-### 4. Vercel (PWA)
-1. Edit `frontend/vercel.json` and replace `REPLACE-WITH-YOUR-API.onrender.com` with your Render host. Commit.
-2. Vercel → **Add New Project** → import the repo → **Root Directory: `frontend`**. The framework
-   preset is detected as Vite. Deploy.
-3. Open the `*.vercel.app` URL on your phone, register, finish the profile step, then use
-   **Add to Home Screen** to install it.
-
-The `/api/*` rewrite makes the API same-origin. That is why the `SameSite=Strict` refresh cookie
-works and no CORS configuration is needed.
+The API is same-origin with the PWA. That is why the `SameSite=Strict` refresh cookie works and no
+CORS configuration is needed.
 
 ### Push on your phone
 Open Settings → Notifications → **Turn on here**, allow notifications, then **Send a test**.
 On Android this works in Chrome and in the installed app. On iPhone/iPad (iOS 16.4+) add the app to the
 Home Screen first and turn push on from the installed app.
 
-### 5. cron-job.org (hourly tick)
+### 4. cron-job.org (hourly tick)
 Create a job:
-- URL: `https://<service>.onrender.com/internal/jobs/tick`, method **POST**
+- URL: `https://<project>.vercel.app/internal/jobs/tick`, method **POST**
 - Header: `X-Job-Token: <JOB_TOKEN>`
 - Schedule: every hour
 
@@ -136,12 +132,12 @@ It wakes the API and runs due day/week/month closes, due bills and reminders (ev
 for every user, so time-based notifications arrive within the hour. Missed ticks are harmless:
 each request also runs a lazy catch-up for its user, and every job is idempotent.
 
-### 6. Backups (optional, recommended)
+### 5. Backups (optional, recommended)
 GitHub secrets `BACKUP_DATABASE_URL` (the Neon `postgresql://…` URI) and `BACKUP_PASSPHRASE`, plus
 repository variable `BACKUPS_ENABLED=true`. `backup.yml` then makes a weekly encrypted dump,
 kept as a 14-day workflow artifact. This is in addition to Neon's own restore window.
 
-### 7. Nightly ML job (optional)
+### 6. Nightly ML job (optional)
 `ml-nightly.yml` runs `/ml-batch` every day at 01:30 UTC (07:00 in Colombo), in a few minutes.
 1. After the API has started once (so migration V15 exists), create the job's own limited role, with a
    password of your own: `psql "<Neon postgresql:// URI>" -v ml_password="'<password>'" -f docs/ml-batch-role.sql`.
@@ -157,8 +153,10 @@ Forecasts need 14 days of spending on an account; ML alerts need 90. Locally:
 Each run takes about 3–5 minutes: roughly 100–150 of the 2,000 free monthly Actions minutes of a private repository (public repositories are free).
 
 ### What to expect
-- **Cold starts:** after 15 minutes without traffic, Render stops the free instance. The next visit shows your cached
-  data immediately with a "Waking up the server…" banner, then refreshes once the API answers.
+- **Cold starts:** after some idle minutes Vercel retires the function instance, and the next request starts
+  the API again (1–3 s). The app shows your cached data immediately, with "Waking up the server…" if it takes long.
+- **Limits of running inside a function:** requests and responses are capped at 4.5 MB, and the in-memory
+  login rate limit counts per function instance. Vercel's Hobby plan is for personal, non-commercial use.
 - **Neon usage:** health checks never touch the database. The hourly tick wakes Neon briefly, which
   stays well inside the free compute allowance for personal use. Check the Neon dashboard after the first month.
 

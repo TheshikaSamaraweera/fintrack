@@ -1,7 +1,7 @@
 # 0007. API hosting moves from Koyeb to Render
 
 Date: 2026-12-05
-Status: Accepted (amends ADR 0002)
+Status: Superseded by ADR 0008 (Render was never deployed: its free plan needs a card)
 
 ## Context
 ADR 0002 put the native API container on a Koyeb free instance, with Render's free plan as the fallback.
