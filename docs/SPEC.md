@@ -447,7 +447,7 @@ Bottom nav: **Home · Accounts · (+) Add · Goals · Insights**. Settings via a
 
 ### Phase 0 — Foundation
 Monorepo, Docker Compose, Maven + Vite projects, CI pipeline, Flyway baseline, Modulith skeleton, auth (register/login/refresh/logout), profile + onboarding API, frontend shell with routing, bottom nav, login/register, typed API client.
-Also in Phase 0: the full free deployment pipeline from §14 (native image build, GHCR push, Koyeb deploy — Render since December 2026, see ADR 0007, Neon database, Vercel frontend with `/api` rewrite, cron-job.org tick).
+Also in Phase 0: the full free deployment pipeline from §14 (native image build, GHCR push, Koyeb deploy — Back4app since December 2026, see ADR 0007, Neon database, Vercel frontend with `/api` rewrite, cron-job.org tick).
 **Done when:** a user can register, log in, and complete the profile step **on the deployed URLs**, the app recovers from a cold start without showing an error, and CI is green.
 
 ### Phase 1 — MVP core
