@@ -1,7 +1,7 @@
 name: Deploy API
 
 # Builds the GraalVM native image, smoke-tests it against a throwaway Postgres,
-# pushes it to GHCR and tells Koyeb to redeploy. See README "Deploy for free".
+# pushes it to GHCR and tells Render to redeploy. See README "Deploy for free".
 on:
   push:
     branches: [main]
@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      KOYEB_CONFIGURED: ${{ secrets.KOYEB_TOKEN != '' }}
+      RENDER_CONFIGURED: ${{ secrets.RENDER_DEPLOY_HOOK_URL != '' }}
     services:
       postgres:
         image: postgres:16-alpine
@@ -145,14 +145,14 @@ jobs:
           docker push ${{ steps.img.outputs.name }}:${{ github.sha }}
           docker push ${{ steps.img.outputs.name }}:latest
 
-      - name: Redeploy on Koyeb
-        if: ${{ env.KOYEB_CONFIGURED == 'true' }}
+      - name: Redeploy on Render
+        if: ${{ env.RENDER_CONFIGURED == 'true' }}
         env:
-          KOYEB_TOKEN: ${{ secrets.KOYEB_TOKEN }}
-          KOYEB_SERVICE_ID: ${{ secrets.KOYEB_SERVICE_ID }}
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        # Pin the exact image just built (imgURL), not whatever :latest points to when Render pulls.
         run: |
-          curl -sf -X POST "https://app.koyeb.com/v1/services/${KOYEB_SERVICE_ID}/redeploy" \
-            -H "Authorization: Bearer ${KOYEB_TOKEN}" -H 'Content-Type: application/json' -d '{}'
+          IMG=$(jq -rn --arg v "${{ steps.img.outputs.name }}:${{ github.sha }}" '$v|@uri')
+          curl -sf -X POST "${RENDER_DEPLOY_HOOK_URL}&imgURL=${IMG}" -o /dev/null
 
       - name: Smoke test production
         if: ${{ vars.API_BASE_URL != '' }}
