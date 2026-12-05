@@ -12,7 +12,7 @@ A personal finance tracker: envelope-style accounts funded from monthly income, 
 - **Local env:** Docker Compose (Postgres + backend + frontend dev server).
 - **CI/CD:** GitHub Actions (build, test, lint, native image, deploy). Images pushed to GitHub Container Registry.
 - **Production build:** the API ships as a **GraalVM native image** (Spring Boot AOT) so it starts in about a second and fits in 512 MB RAM. JVM mode is for local dev and tests.
-- **Free hosting (see `docs/SPEC.md` §14):** frontend on Vercel (Hobby), API container on a Back4app free container (Koyeb and Render free plans need a card now; ADR 0007), PostgreSQL on Neon free, scheduled jobs and ML training on GitHub Actions, external cron via cron-job.org.
+- **Free hosting (see `docs/SPEC.md` §14):** frontend on Vercel (Hobby), API container on a Render free web service (Koyeb closed its free plan to new accounts; ADR 0007), PostgreSQL on Neon free, scheduled jobs and ML training on GitHub Actions, external cron via cron-job.org.
 
 ## Repo layout
 ```

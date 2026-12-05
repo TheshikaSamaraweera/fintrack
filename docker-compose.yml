@@ -1,4 +1,4 @@
-# Local development stack. Production runs on Back4app + Neon + Vercel (see README "Deploy for free").
+# Local development stack. Production runs on Render + Neon + Vercel (see README "Deploy for free").
 #   docker compose up -d db          # just Postgres (run API/PWA from your IDE/terminal)
 #   docker compose up --build        # everything
 services:

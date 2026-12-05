@@ -59,19 +59,19 @@ cd backend && docker build -t fintrack-api:native .   # native image (slow: ~5�
 
 ## Deploy for free
 
-Topology (SPEC §14): **Vercel** (PWA, rewrites `/api/*`) → **Back4app** free container (native API image from GHCR) → **Neon** free Postgres. **cron-job.org** calls the hourly job tick. **GitHub Actions** builds, tests and deploys.
+Topology (SPEC §14): **Vercel** (PWA, rewrites `/api/*`) → **Render** free web service (native API container from GHCR) → **Neon** free Postgres. **cron-job.org** calls the hourly job tick. **GitHub Actions** builds, tests and deploys.
 
 Free-tier limits change. Re-check each provider's current free plan before relying on it.
 
 ### 1. GitHub
 1. Push this repo to GitHub (public repos get unlimited Actions minutes).
 2. Push to `main` once. `CI` runs, and `Deploy API` builds the native image and pushes
-   `ghcr.io/<your-user>/fintrack-api:latest`. It also writes the `deploy` branch that Back4app builds.
+   `ghcr.io/<your-user>/fintrack-api:latest`. The Render steps are skipped until step 3.
 3. In GitHub → your profile → **Packages → fintrack-api → Package settings**, set visibility to
-   **Public** (Back4app pulls it without credentials).
+   **Public** (or give Render a GHCR registry credential instead).
 
 ### 2. Neon (database)
-1. Create a project (pick **AWS US East**, next to Back4app's USA region). Postgres 16 or 17.
+1. Create a project (pick the region closest to your Render region). Postgres 16 or 17.
 2. Copy the **direct** connection string (turn *Connection pooling* **off**). The API keeps at most
    3 connections, and Flyway's migration lock needs a session-level connection, which a
    transaction-mode pooler breaks.
@@ -80,14 +80,12 @@ Free-tier limits change. Re-check each provider's current free plan before relyi
    - `DATABASE_USERNAME=USER`
    - `DATABASE_PASSWORD=PASSWORD`
 
-### 3. Back4app (API)
-Koyeb, then Render, now need a payment card for their free plans; Back4app's free container does not (ADR 0007).
-Free plan: 0.25 CPU, 256 MB RAM, USA region. The API peaks around 145 MB under load.
-1. The `Deploy API` workflow keeps a one-file branch `deploy` whose `Dockerfile` is pinned to the image
-   it just smoke-tested. It exists after the first successful run of that workflow.
-2. Back4app → **Web Deployment → Deploy a web app** → install the Back4app GitHub app on this repo →
-   choose the repo, branch **`deploy`**, root directory `/`. Plan: **Free**. Port **8080**.
-   Health check path: `/actuator/health/liveness`. Auto-deploy: on.
+### 3. Render (API)
+Koyeb, the original choice, closed its free plan to new accounts in 2026 (ADR 0007). Render's free plan
+needs a payment card on file (a $1 verification hold; the free service is not charged).
+1. **New → Web Service → Existing Image** `ghcr.io/<your-user>/fintrack-api:latest`.
+2. Instance type: **Free**, region next to Neon (we use Virginia with Neon AWS US East 1). Advanced → Health Check Path: `/actuator/health/liveness`.
+   No port setting is needed: Render sets `PORT`, and the API listens on it.
 3. Environment variables (**Add from .env** takes a pasted `KEY=value` list):
 
    | Variable | Value |
@@ -108,12 +106,13 @@ Free plan: 0.25 CPU, 256 MB RAM, USA region. The API peaks around 145 MB under l
    ```
    The API checks the pair at startup and refuses to start if it doesn't match.
 
-4. Deploy, then open `https://<app>.b4a.run/api/v1/ping`. It should return `{"status":"ok",…}`.
-5. Redeploys are automatic (Back4app watches `deploy`). For the post-deploy check, add to GitHub → Settings → Secrets and variables → Actions:
-   - variable `API_BASE_URL`: `https://<app>.b4a.run` (enables the post-deploy smoke test)
+4. Deploy, then open `https://<service>.onrender.com/api/v1/ping`. It should return `{"status":"ok",…}`.
+5. For automatic redeploys, add these to GitHub → Settings → Secrets and variables → Actions:
+   - secret `RENDER_DEPLOY_HOOK_URL`: the service's Settings → **Deploy Hook** URL
+   - variable `API_BASE_URL`: `https://<service>.onrender.com` (enables the post-deploy smoke test)
 
 ### 4. Vercel (PWA)
-1. Edit `frontend/vercel.json` and replace `REPLACE-WITH-YOUR-API.b4a.run` with your Back4app host. Commit.
+1. Edit `frontend/vercel.json` and replace `REPLACE-WITH-YOUR-API.onrender.com` with your Render host. Commit.
 2. Vercel → **Add New Project** → import the repo → **Root Directory: `frontend`**. The framework
    preset is detected as Vite. Deploy.
 3. Open the `*.vercel.app` URL on your phone, register, finish the profile step, then use
@@ -129,7 +128,7 @@ Home Screen first and turn push on from the installed app.
 
 ### 5. cron-job.org (hourly tick)
 Create a job:
-- URL: `https://<app>.b4a.run/internal/jobs/tick`, method **POST**
+- URL: `https://<service>.onrender.com/internal/jobs/tick`, method **POST**
 - Header: `X-Job-Token: <JOB_TOKEN>`
 - Schedule: every hour
 
@@ -158,7 +157,7 @@ Forecasts need 14 days of spending on an account; ML alerts need 90. Locally:
 Each run takes about 3–5 minutes: roughly 100–150 of the 2,000 free monthly Actions minutes of a private repository (public repositories are free).
 
 ### What to expect
-- **Cold starts:** free containers can be stopped when idle. The next visit shows your cached
+- **Cold starts:** after 15 minutes without traffic, Render stops the free instance. The next visit shows your cached
   data immediately with a "Waking up the server…" banner, then refreshes once the API answers.
 - **Neon usage:** health checks never touch the database. The hourly tick wakes Neon briefly, which
   stays well inside the free compute allowance for personal use. Check the Neon dashboard after the first month.
